@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
+  Check,
+  Copy,
   Crosshair,
   ExternalLink,
   Maximize2,
@@ -250,6 +252,7 @@ export default function DependencyGraph({
     return index.all[0]?.id ?? null;
   });
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [copiedMd, setCopiedMd] = useState(false);
 
   // Reset focus when projectMap changes
   useEffect(() => {
@@ -455,6 +458,117 @@ export default function DependencyGraph({
     setHoveredId(null);
   }
 
+  function buildMarkdownNote(): string {
+    const focusSym = focusedId ? index.byId.get(focusedId) : null;
+    if (!focusSym || subgraph.nodes.length === 0) return "";
+
+    const dirLabel =
+      direction === "both"
+        ? "Both (Referenced By & Uses)"
+        : direction === "in"
+          ? "Referenced By"
+          : "Uses";
+
+    const lines: string[] = [
+      `# Dependency Graph: \`${focusSym.name}\``,
+      "",
+      `- **Kind:** ${focusSym.kind} (${focusSym.visibility})`,
+      `- **File:** \`${focusSym.filePath}:${focusSym.startLine}-${focusSym.endLine}\``,
+    ];
+    if (focusSym.signature) {
+      lines.push(`- **Signature:** \`${focusSym.signature.replace(/`/g, "'")}\``);
+    }
+    lines.push(
+      `- **View:** ${dirLabel} · ${maxHops} hop${maxHops > 1 ? "s" : ""} · ${subgraph.nodes.length} nodes · ${subgraph.edges.length} edges${
+        subgraph.truncatedCount > 0 ? ` (+${subgraph.truncatedCount} hidden)` : ""
+      }`,
+      "",
+      "## Graph",
+      "",
+      "```mermaid",
+      "flowchart LR"
+    );
+
+    const nodeIdMap = new Map<string, string>();
+    subgraph.nodes.forEach((n, idx) => {
+      const mId = `n${idx}`;
+      nodeIdMap.set(n.symbol.id, mId);
+      const safeLabel = `${shortKindLabel(n.symbol.kind)} ${n.symbol.name} (${n.symbol.fileName}:${n.symbol.startLine})`.replace(
+        /"/g,
+        "'"
+      );
+      lines.push(`  ${mId}["${safeLabel}"]`);
+    });
+
+    const focusMermaidId = nodeIdMap.get(focusSym.id);
+    if (focusMermaidId) {
+      lines.push(`  style ${focusMermaidId} stroke:#58a6ff,stroke-width:2px`);
+    }
+
+    for (const edge of subgraph.edges) {
+      const fromM = nodeIdMap.get(edge.fromId);
+      const toM = nodeIdMap.get(edge.toId);
+      if (!fromM || !toM) continue;
+      const arrow = edge.hasCall ? "-->" : "-.->";
+      const label = `${edge.hasCall ? "call" : "ref"}${edge.count > 1 ? ` x${edge.count}` : ""}`;
+      lines.push(`  ${fromM} ${arrow}|${label}| ${toM}`);
+    }
+
+    lines.push("```", "");
+
+    const incomingNodes = subgraph.nodes.filter((n) => n.role === "incoming");
+    if (incomingNodes.length > 0) {
+      lines.push(`## Referenced By (${incomingNodes.length})`, "");
+      for (const n of incomingNodes) {
+        const directEdge = subgraph.edges.find(
+          (e) => e.fromId === n.symbol.id && e.toId === focusSym.id
+        );
+        const edgeMeta = directEdge
+          ? ` — ${directEdge.hasCall ? "call" : "ref"} x${directEdge.count}${
+              directEdge.lines.length > 0 ? ` (L${directEdge.lines.join(", L")})` : ""
+            }`
+          : "";
+        lines.push(
+          `- \`${n.symbol.name}\` (${shortKindLabel(n.symbol.kind)}) — \`${n.symbol.filePath}:${n.symbol.startLine}\`${edgeMeta}`
+        );
+      }
+      lines.push("");
+    }
+
+    const outgoingNodes = subgraph.nodes.filter((n) => n.role === "outgoing");
+    if (outgoingNodes.length > 0) {
+      lines.push(`## Uses (${outgoingNodes.length})`, "");
+      for (const n of outgoingNodes) {
+        const directEdge = subgraph.edges.find(
+          (e) => e.fromId === focusSym.id && e.toId === n.symbol.id
+        );
+        const edgeMeta = directEdge
+          ? ` — ${directEdge.hasCall ? "call" : "ref"} x${directEdge.count}${
+              directEdge.lines.length > 0 ? ` (L${directEdge.lines.join(", L")})` : ""
+            }`
+          : "";
+        lines.push(
+          `- \`${n.symbol.name}\` (${shortKindLabel(n.symbol.kind)}) — \`${n.symbol.filePath}:${n.symbol.startLine}\`${edgeMeta}`
+        );
+      }
+      lines.push("");
+    }
+
+    return lines.join("\n");
+  }
+
+  async function handleCopyMarkdown() {
+    const md = buildMarkdownNote();
+    if (!md) return;
+    try {
+      await navigator.clipboard.writeText(md);
+      setCopiedMd(true);
+      window.setTimeout(() => setCopiedMd(false), 2000);
+    } catch (err) {
+      console.error("Failed to copy dependency graph markdown:", err);
+    }
+  }
+
   function handleMouseDown(e: React.MouseEvent) {
     if ((e.target as HTMLElement).closest("[data-graph-node='true']")) return;
     setIsPanning(true);
@@ -609,6 +723,15 @@ export default function DependencyGraph({
           <button className="btn btn-sm" onClick={fitToView} title="Fit to view">
             <Maximize2 size={13} />
             Fit
+          </button>
+          <button
+            className="btn btn-sm"
+            onClick={handleCopyMarkdown}
+            disabled={!focusedId || subgraph.nodes.length === 0}
+            title="Copy dependency graph as Markdown note"
+          >
+            {copiedMd ? <Check size={13} /> : <Copy size={13} />}
+            {copiedMd ? "Copied MD" : "Copy MD"}
           </button>
         </div>
       </div>

@@ -1,3 +1,16 @@
+# Release v0.3.0
+
+## What's New
+- **Copy Dependency Graph as Markdown Note (`Copy MD`)**:
+  - Added a **Copy MD** button to the toolbar in both **Symbols** and **Files** modes of the Dependency Graph view.
+  - Copies a ready-to-paste Markdown note containing focused symbol/file metadata, a Mermaid `flowchart LR` diagram of the visible subgraph, and detailed **Referenced By / Uses** (or **Dependents / Dependencies**) lists.
+- **Global `/code-structure` AI Agent Skill**:
+  - Added `csg skill install` and `csg skill status` CLI commands along with Desktop UI integration to install and manage the `/code-structure` skill in `~/.agents/skills` and `~/.claude/skills`.
+- **Auto-Saved Sibling Analysis Output (`<project>-code-structure-analyze`)**:
+  - Scanning a project in the Desktop app or via `csg scan` now automatically exports architecture docs and the AI knowledge pack into a sibling `<project>-code-structure-analyze` folder (skippable via `--no-save` in the CLI, with a quick-copy path action in the Desktop UI).
+
+---
+
 # Release v0.2.0
 
 ## What's New

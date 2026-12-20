@@ -1,12 +1,18 @@
 mod architecture;
 mod focused_context;
 mod knowledge_pack;
+mod skill;
 mod util;
 
 pub use architecture::{export_architecture_docs, render_architecture_docs};
 pub use focused_context::render_focused_context;
 pub use knowledge_pack::{
     export_knowledge_pack, render_knowledge_index, KnowledgePackManifest, ModuleDocEntry,
+};
+pub use skill::{
+    default_analysis_dir, export_project_analysis, get_ai_skill_status, install_ai_skill,
+    install_ai_skill_in_home, render_code_structure_skill, AnalysisExportResult,
+    SkillInstallResult, SKILL_NAME,
 };
 
 #[cfg(test)]
@@ -272,5 +278,53 @@ mod tests {
         assert!(docs.contains("showing module-level dependency graph for readability"));
         assert!(docs.contains("n_crates_alpha[\"crates/alpha (22 files)\"]"));
         assert!(docs.contains("n_crates_alpha --> n_crates_beta"));
+    }
+
+    #[test]
+    fn computes_sibling_analysis_dir_and_exports_bundle() {
+        let base = temp_dir("sibling");
+        let project_dir = base.join("your-project");
+        fs::create_dir_all(&project_dir).expect("create project dir");
+
+        let mut map = sample_project_map();
+        map.root_path = project_dir.to_string_lossy().into_owned();
+
+        let analysis_dir = default_analysis_dir(&project_dir).expect("default analysis dir");
+        assert_eq!(
+            analysis_dir.file_name().and_then(|n| n.to_str()),
+            Some("your-project-code-structure-analyze")
+        );
+
+        let exported = export_project_analysis(&map).expect("export project analysis");
+        let out_path = std::path::PathBuf::from(&exported.analysis_dir);
+        assert!(out_path.join("INDEX.md").exists());
+        assert!(out_path.join("ARCHITECTURE.md").exists());
+        assert!(out_path.join("graph.json").exists());
+        assert!(out_path.join("modules/src-services.md").exists());
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn installs_ai_skill_into_standard_dirs() {
+        let fake_home = temp_dir("skill_home");
+        fs::create_dir_all(&fake_home).expect("create fake home");
+
+        let res = install_ai_skill_in_home(&fake_home).expect("install skill");
+        assert_eq!(res.skill_name, "code-structure");
+        assert_eq!(res.slash_command, "/code-structure");
+        assert!(res.is_installed);
+        assert_eq!(res.installed_paths.len(), 2);
+
+        let agents_skill = fake_home.join(".agents/skills/code-structure/SKILL.md");
+        let claude_skill = fake_home.join(".claude/skills/code-structure/SKILL.md");
+        assert!(agents_skill.exists());
+        assert!(claude_skill.exists());
+
+        let content = fs::read_to_string(&agents_skill).expect("read SKILL.md");
+        assert!(content.contains("name: code-structure"));
+        assert!(content.contains("-code-structure-analyze"));
+
+        let _ = fs::remove_dir_all(&fake_home);
     }
 }

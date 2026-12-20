@@ -1,9 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import type {
+  AnalysisExportResult,
   ImpactResult,
   KnowledgePackManifest,
   ProjectMap,
+  SkillInstallResult,
 } from "./types";
 
 declare global {
@@ -119,6 +121,48 @@ export async function exportArchitectureDocs(
     throw new Error("Exporting to disk requires the Tauri desktop runtime.");
   }
   return invoke<void>("export_architecture_docs_cmd", { map, outPath });
+}
+
+export async function saveProjectAnalysis(
+  map: ProjectMap
+): Promise<AnalysisExportResult> {
+  if (!isTauriRuntime()) {
+    const cleanRoot = map.root_path.replace(/\/+$/, "");
+    return {
+      analysis_dir: `${cleanRoot}-code-structure-analyze`,
+      total_files: map.metrics.total_files,
+      total_symbols: map.metrics.total_symbols,
+      module_doc_count: 1,
+    };
+  }
+  return invoke<AnalysisExportResult>("save_project_analysis_cmd", { map });
+}
+
+export async function installAiSkill(): Promise<SkillInstallResult> {
+  if (!isTauriRuntime()) {
+    return {
+      skill_name: "code-structure",
+      slash_command: "/code-structure",
+      installed_paths: [
+        "~/.agents/skills/code-structure/SKILL.md",
+        "~/.claude/skills/code-structure/SKILL.md",
+      ],
+      is_installed: true,
+    };
+  }
+  return invoke<SkillInstallResult>("install_ai_skill_cmd");
+}
+
+export async function getAiSkillStatus(): Promise<SkillInstallResult> {
+  if (!isTauriRuntime()) {
+    return {
+      skill_name: "code-structure",
+      slash_command: "/code-structure",
+      installed_paths: [],
+      is_installed: false,
+    };
+  }
+  return invoke<SkillInstallResult>("get_ai_skill_status_cmd");
 }
 
 function computeDemoImpact(

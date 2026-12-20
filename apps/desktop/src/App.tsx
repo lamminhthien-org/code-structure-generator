@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
+  Check,
   Code2,
+  Copy,
   Download,
   Eye,
   FileCode2,
@@ -14,22 +16,32 @@ import {
   Search,
   Share2,
   Sparkles,
+  Terminal,
 } from "lucide-react";
 import DependencyGraph from "./components/DependencyGraph";
 import MarkdownRenderer from "./components/MarkdownRenderer";
 import {
   exportArchitectureDocs,
   exportKnowledgePack,
+  getAiSkillStatus,
   getImpact,
+  installAiSkill,
   isTauriRuntime,
   pickFolder,
   pickSaveFile,
   previewArchitectureDocs,
   previewFocusedContext,
   previewKnowledgeIndex,
+  saveProjectAnalysis,
   scanProject,
 } from "./tauriApi";
-import type { FileNode, ImpactResult, Language, ProjectMap } from "./types";
+import type {
+  FileNode,
+  ImpactResult,
+  Language,
+  ProjectMap,
+  SkillInstallResult,
+} from "./types";
 
 type ActiveTab = "graph" | "inspector" | "dependencies" | "knowledge" | "architecture";
 
@@ -61,6 +73,12 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
+  // Auto-saved analysis folder & AI Skill state
+  const [analysisDir, setAnalysisDir] = useState<string | null>(null);
+  const [copiedPath, setCopiedPath] = useState(false);
+  const [skillStatus, setSkillStatus] = useState<SkillInstallResult | null>(null);
+  const [installingSkill, setInstallingSkill] = useState(false);
+
   // Impact Analysis state
   const [impactHops, setImpactHops] = useState<number>(2);
   const [impactResult, setImpactResult] = useState<ImpactResult | null>(null);
@@ -77,8 +95,11 @@ export default function App() {
   const [archViewMode, setArchViewMode] = useState<"preview" | "raw">("preview");
   const [knowledgeViewMode, setKnowledgeViewMode] = useState<"preview" | "raw">("preview");
 
-  // Load demo data automatically when opened in a plain browser
+  // Load demo data automatically when opened in a plain browser, and check AI skill status
   useEffect(() => {
+    void getAiSkillStatus()
+      .then(setSkillStatus)
+      .catch(() => {});
     if (!inTauri && !projectMap) {
       void handleScan("/demo/workspace");
     }
@@ -141,16 +162,47 @@ export default function App() {
         setFocusTarget(firstId);
       }
 
-      const [idxMd, archMd] = await Promise.all([
+      const [idxMd, archMd, saved] = await Promise.all([
         previewKnowledgeIndex(map),
         previewArchitectureDocs(map),
+        saveProjectAnalysis(map),
       ]);
       setKnowledgeIndexMd(idxMd);
       setArchDocsMd(archMd);
+      setAnalysisDir(saved.analysis_dir);
+      setCopiedPath(false);
     } catch (err) {
       setErrorMsg(String(err));
     } finally {
       setScanning(false);
+    }
+  }
+
+  async function handleCopyAnalysisPath() {
+    if (!analysisDir) return;
+    try {
+      await navigator.clipboard.writeText(analysisDir);
+      setCopiedPath(true);
+      setTimeout(() => setCopiedPath(false), 2000);
+    } catch (err) {
+      setErrorMsg(`Failed to copy path: ${String(err)}`);
+    }
+  }
+
+  async function handleInstallAiSkill() {
+    setInstallingSkill(true);
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const res = await installAiSkill();
+      setSkillStatus(res);
+      setStatusMsg(
+        `Registered AI skill ${res.slash_command} in ${res.installed_paths.join(", ")}.`
+      );
+    } catch (err) {
+      setErrorMsg(String(err));
+    } finally {
+      setInstallingSkill(false);
     }
   }
 
@@ -297,6 +349,45 @@ export default function App() {
           </div>
         )}
       </header>
+
+      {(analysisDir || skillStatus) && (
+        <div className="analysis-bar">
+          {analysisDir && (
+            <div className="analysis-path-group">
+              <span className="analysis-label">AI Context Folder:</span>
+              <code className="analysis-path" title={analysisDir}>
+                {analysisDir}
+              </code>
+              <button
+                className="btn btn-sm"
+                onClick={() => void handleCopyAnalysisPath()}
+                title="Copy analysis folder path for AI agents"
+              >
+                {copiedPath ? <Check size={13} /> : <Copy size={13} />}
+                {copiedPath ? "Copied!" : "Copy Path"}
+              </button>
+            </div>
+          )}
+
+          <div className="analysis-skill-group">
+            <button
+              className={`btn btn-sm ${
+                skillStatus?.is_installed ? "btn-success-subtle" : ""
+              }`}
+              onClick={() => void handleInstallAiSkill()}
+              disabled={installingSkill}
+              title="Install /code-structure skill into ~/.agents/skills and ~/.claude/skills for any AI agent CLI"
+            >
+              <Terminal size={13} />
+              {installingSkill
+                ? "Installing..."
+                : skillStatus?.is_installed
+                ? "AI Skill Installed (/code-structure)"
+                : "Register AI Skill (/code-structure)"}
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="workspace">
         {/* Left Sidebar */}

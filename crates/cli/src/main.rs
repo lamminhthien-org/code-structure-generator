@@ -9,7 +9,10 @@ use csg_analyzer_ts::TsAnalyzer;
 use csg_core::{
     build_project_map, discover_files, impact_analysis, FileNode, LanguageAnalyzer, ProjectMap,
 };
-use csg_exporter::{export_architecture_docs, export_knowledge_pack, render_focused_context};
+use csg_exporter::{
+    export_architecture_docs, export_knowledge_pack, export_project_analysis, get_ai_skill_status,
+    install_ai_skill, render_focused_context,
+};
 use rayon::prelude::*;
 
 #[derive(Parser, Debug)]
@@ -25,13 +28,16 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Commands {
-    /// Scan a repository and print a concise architectural summary
+    /// Scan a repository, save analysis to `<project>-code-structure-analyze`, and print a summary
     Scan {
         /// Path to the repository root
         path: PathBuf,
         /// Optional output path to write the full ProjectMap JSON
         #[arg(long)]
         json: Option<PathBuf>,
+        /// Skip writing the sibling `<project>-code-structure-analyze` folder
+        #[arg(long, default_value_t = false)]
+        no_save: bool,
     },
     /// Export the AI Agent Knowledge Pack (INDEX.md, modules/*.md, graph.json)
     Knowledge {
@@ -74,6 +80,19 @@ enum Commands {
         #[arg(long, default_value_t = 2)]
         hops: usize,
     },
+    /// Install or check the global `/code-structure` AI agent skill
+    Skill {
+        #[command(subcommand)]
+        action: SkillAction,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum SkillAction {
+    /// Install `/code-structure` skill into ~/.agents/skills and ~/.claude/skills
+    Install,
+    /// Show whether the `/code-structure` skill is installed
+    Status,
 }
 
 fn scan_project(root: &Path) -> Result<(ProjectMap, u128), String> {
@@ -140,7 +159,11 @@ fn run() -> Result<(), String> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Scan { path, json } => {
+        Commands::Scan {
+            path,
+            json,
+            no_save,
+        } => {
             let (map, elapsed_ms) = scan_project(&path)?;
             let m = &map.metrics;
 
@@ -153,6 +176,11 @@ fn run() -> Result<(), String> {
                 m.cycles.len(),
                 elapsed_ms
             );
+
+            if !no_save {
+                let saved = export_project_analysis(&map)?;
+                println!("Saved analysis to: {}", saved.analysis_dir);
+            }
 
             if !m.cycles.is_empty() {
                 println!("\nCycles ({}):", m.cycles.len());
@@ -310,6 +338,36 @@ fn run() -> Result<(), String> {
                 }
             }
         }
+
+        Commands::Skill { action } => match action {
+            SkillAction::Install => {
+                let res = install_ai_skill()?;
+                println!(
+                    "Installed AI skill '{}' (invoke with {})",
+                    res.skill_name, res.slash_command
+                );
+                for p in &res.installed_paths {
+                    println!("  - {}", p);
+                }
+            }
+            SkillAction::Status => {
+                let res = get_ai_skill_status()?;
+                if res.is_installed {
+                    println!(
+                        "AI skill '{}' ({}) is installed:",
+                        res.skill_name, res.slash_command
+                    );
+                    for p in &res.installed_paths {
+                        println!("  - {}", p);
+                    }
+                } else {
+                    println!(
+                        "AI skill '{}' is not installed. Run `csg skill install` to register it.",
+                        res.skill_name
+                    );
+                }
+            }
+        },
     }
 
     Ok(())

@@ -141,3 +141,17 @@ export interface KnowledgePackManifest {
   total_files: number;
   total_symbols: number;
 }
+
+export interface AnalysisExportResult {
+  analysis_dir: string;
+  total_files: number;
+  total_symbols: number;
+  module_doc_count: number;
+}
+
+export interface SkillInstallResult {
+  skill_name: string;
+  slash_command: string;
+  installed_paths: string[];
+  is_installed: boolean;
+}
