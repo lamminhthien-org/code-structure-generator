@@ -7,7 +7,19 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "node scripts/tauri-build.mjs",
+    "build:macos": "npm run build:macos:x86 && npm run build:macos:arm64",
+    "build:macos:x86": "node scripts/tauri-build.mjs --target x86_64-apple-darwin",
+    "build:macos:arm64": "node scripts/tauri-build.mjs --target aarch64-apple-darwin",
+    "build:macos:universal": "node scripts/tauri-build.mjs --target universal-apple-darwin",
+    "build:linux": "npm run build:linux:x86 && npm run build:linux:arm64",
+    "build:linux:x86": "node scripts/tauri-build.mjs --target x86_64-unknown-linux-gnu",
+    "build:linux:arm64": "node scripts/tauri-build.mjs --target aarch64-unknown-linux-gnu",
+    "build:windows": "npm run build:windows:x86 && npm run build:windows:arm64",
+    "build:windows:x86": "node scripts/tauri-build.mjs --target x86_64-pc-windows-msvc",
+    "build:windows:arm64": "node scripts/tauri-build.mjs --target aarch64-pc-windows-msvc"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",
@@ -17,6 +29,7 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.2.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
