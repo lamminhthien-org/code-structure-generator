@@ -1,0 +1,25 @@
+[workspace]
+
+[package]
+name = "csg-desktop"
+version = "0.1.0"
+description = "Code Structure Generator Desktop App"
+edition = "2021"
+
+[lib]
+name = "csg_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rayon = "1"
+csg-core = { path = "../../../crates/core" }
+csg-analyzer-ts = { path = "../../../crates/analyzer-ts" }
+csg-analyzer-rust = { path = "../../../crates/analyzer-rust" }
+csg-exporter = { path = "../../../crates/exporter" }

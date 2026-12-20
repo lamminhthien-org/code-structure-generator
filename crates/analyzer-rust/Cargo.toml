@@ -1,0 +1,11 @@
+[package]
+name = "csg-analyzer-rust"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+csg-core = { path = "../core" }
+syn = { version = "2", features = ["full", "visit", "extra-traits"] }
+quote = "1"
+proc-macro2 = { version = "1", features = ["span-locations"] }
+toml = "0.8"

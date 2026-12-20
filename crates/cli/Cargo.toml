@@ -1,0 +1,17 @@
+[package]
+name = "csg-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "csg"
+path = "src/main.rs"
+
+[dependencies]
+csg-core = { path = "../core" }
+csg-analyzer-ts = { path = "../analyzer-ts" }
+csg-analyzer-rust = { path = "../analyzer-rust" }
+csg-exporter = { path = "../exporter" }
+clap = { version = "4", features = ["derive"] }
+rayon = "1"
+serde_json = "1"

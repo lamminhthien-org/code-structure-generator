@@ -1,0 +1,26 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/analyzer-ts",
+    "crates/analyzer-rust",
+    "crates/exporter",
+    "crates/cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+csg-core = { path = "crates/core" }
+csg-analyzer-ts = { path = "crates/analyzer-ts" }
+csg-analyzer-rust = { path = "crates/analyzer-rust" }
+csg-exporter = { path = "crates/exporter" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ignore = "0.4"
+petgraph = "0.6"
+chrono = { version = "0.4", features = ["serde"] }
+rayon = "1"
