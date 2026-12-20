@@ -1,3 +1,17 @@
+# Release v0.2.0
+
+## What's New
+- **Lightweight Symbol Reference Graph (`Symbols` | `Files` Mode Toggle)**:
+  - Replaced heavy full-project file graph rendering with a focused, ESLint/IDE-style **Symbol Reference Graph** for functions, methods, constants, variables, classes, and types.
+  - Added a filterable symbol explorer sidebar (search by name/path, filter by `All` / `Fn` / `Const` / `Var` / `Type`, and toggle `Only symbols with references`).
+  - Supports `Both` / `Referenced By` / `Uses` direction filters, `1 hop` / `2 hops` depth, `call` vs `ref` edge styling, double-click re-centering, and an interactive **Files** mode toggle (`FileDependencyGraph`) for focused file-level dependency inspection.
+- **Symbol Reference Hubs in Architecture Docs (`ARCHITECTURE.md`)**:
+  - Added `Symbol Reference Edges` metric, a **`Symbol Reference Hubs`** table (top 20 referenced symbols), and a **`Symbol Reference Diagram`** (Mermaid `flowchart LR` with `call` / `ref` edges) alongside the existing file/module dependency diagram.
+- **High-Impact Hub Symbols in AI Knowledge Pack (`INDEX.md`)**:
+  - Added a **`High-Impact Hub Symbols (Functions, Constants, Variables)`** section alongside `High-Impact Hub Files (Edit With Caution)` so AI agents can immediately spot high-fan-in functions, constants, and types before editing.
+
+---
+
 # Release v0.1.0
 
 ## What's New

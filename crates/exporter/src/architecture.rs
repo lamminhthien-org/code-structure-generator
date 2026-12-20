@@ -6,11 +6,12 @@ use std::path::Path;
 use csg_core::ProjectMap;
 
 use crate::util::{
-    escape_mermaid_label, format_language, group_files_by_module, module_group_for_path,
-    sanitize_mermaid_id,
+    compute_symbol_reference_summary, escape_mermaid_label, format_language, format_symbol_kind,
+    group_files_by_module, module_group_for_path, sanitize_mermaid_id,
 };
 
 const MAX_FILE_LEVEL_MERMAID_NODES: usize = 40;
+const MAX_SYMBOL_MERMAID_EDGES: usize = 30;
 
 /// Render human-readable `ARCHITECTURE.md` with metrics, warnings, Mermaid diagram, and module table.
 pub fn render_architecture_docs(map: &ProjectMap) -> String {
@@ -39,6 +40,7 @@ pub fn render_architecture_docs(map: &ProjectMap) -> String {
     let _ = writeln!(out, "| Files | {} |", map.metrics.total_files);
     let _ = writeln!(out, "| Symbols | {} |", map.metrics.total_symbols);
     let _ = writeln!(out, "| Dependency Edges | {} |", map.metrics.total_edges);
+    let _ = writeln!(out, "| Symbol Reference Edges | {} |", map.symbol_edges.len());
     let _ = writeln!(out, "| Entry Points | {} |", map.metrics.entry_points.len());
     let _ = writeln!(out, "| Orphan Files | {} |", map.metrics.orphan_files.len());
     let _ = writeln!(out, "| Circular Dependencies | {} |", map.metrics.cycles.len());
@@ -82,7 +84,7 @@ pub fn render_architecture_docs(map: &ProjectMap) -> String {
         let _ = writeln!(out);
     }
 
-    // Mermaid Dependency Diagram
+    // Mermaid Dependency Diagram (File / Module level)
     let _ = writeln!(out, "## Dependency Diagram\n");
     if map.files.len() > MAX_FILE_LEVEL_MERMAID_NODES {
         let _ = writeln!(
@@ -94,6 +96,71 @@ pub fn render_architecture_docs(map: &ProjectMap) -> String {
         render_module_level_mermaid(&mut out, map, &grouped);
     } else {
         render_file_level_mermaid(&mut out, map);
+    }
+
+    // Symbol Reference Hubs & Diagram (Functions, Constants, Variables, Types)
+    let sym_summary = compute_symbol_reference_summary(map);
+    let _ = writeln!(out, "## Symbol Reference Hubs\n");
+    if sym_summary.hubs.is_empty() {
+        let _ = writeln!(out, "_No symbol-level references detected._\n");
+    } else {
+        let _ = writeln!(
+            out,
+            "| Symbol | Kind | File | Referenced By (In) | Uses (Out) |"
+        );
+        let _ = writeln!(out, "| :--- | :--- | :--- | ---: | ---: |");
+        for hub in sym_summary.hubs.iter().take(20) {
+            let _ = writeln!(
+                out,
+                "| `{}` | `{}` | `{}:{}` | {} | {} |",
+                hub.name,
+                format_symbol_kind(hub.kind),
+                hub.file_id,
+                hub.start_line,
+                hub.in_refs,
+                hub.out_refs
+            );
+        }
+        let _ = writeln!(out);
+    }
+
+    if !sym_summary.edges.is_empty() {
+        let _ = writeln!(out, "## Symbol Reference Diagram\n");
+        if sym_summary.edges.len() > MAX_SYMBOL_MERMAID_EDGES {
+            let _ = writeln!(
+                out,
+                "_Showing top {} of {} symbol reference edges._\n",
+                MAX_SYMBOL_MERMAID_EDGES,
+                sym_summary.edges.len()
+            );
+        }
+        let _ = writeln!(out, "```mermaid");
+        let _ = writeln!(out, "flowchart LR");
+        let mut declared: BTreeSet<String> = BTreeSet::new();
+        for edge in sym_summary.edges.iter().take(MAX_SYMBOL_MERMAID_EDGES) {
+            let from_id = sanitize_mermaid_id(&edge.from_id);
+            let to_id = sanitize_mermaid_id(&edge.to_id);
+            if declared.insert(from_id.clone()) {
+                let _ = writeln!(
+                    out,
+                    "    {}[\"{}\"]",
+                    from_id,
+                    escape_mermaid_label(&edge.from_label)
+                );
+            }
+            if declared.insert(to_id.clone()) {
+                let _ = writeln!(
+                    out,
+                    "    {}[\"{}\"]",
+                    to_id,
+                    escape_mermaid_label(&edge.to_label)
+                );
+            }
+            let arrow = if edge.has_call { "-->" } else { "-.->" };
+            let label = if edge.has_call { "call" } else { "ref" };
+            let _ = writeln!(out, "    {} {}|{}| {}", from_id, arrow, label, to_id);
+        }
+        let _ = writeln!(out, "```\n");
     }
 
     // Module-by-Module Reference Table

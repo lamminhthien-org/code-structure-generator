@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
+  Code2,
   Download,
+  Eye,
   FileCode2,
   FolderOpen,
   GitBranch,
@@ -10,8 +12,11 @@ import {
   Network,
   Play,
   Search,
+  Share2,
   Sparkles,
 } from "lucide-react";
+import DependencyGraph from "./components/DependencyGraph";
+import MarkdownRenderer from "./components/MarkdownRenderer";
 import {
   exportArchitectureDocs,
   exportKnowledgePack,
@@ -26,7 +31,7 @@ import {
 } from "./tauriApi";
 import type { FileNode, ImpactResult, Language, ProjectMap } from "./types";
 
-type ActiveTab = "inspector" | "dependencies" | "knowledge" | "architecture";
+type ActiveTab = "graph" | "inspector" | "dependencies" | "knowledge" | "architecture";
 
 function languageBadge(lang: Language): { label: string; cls: string } {
   switch (lang) {
@@ -50,7 +55,7 @@ export default function App() {
   const [projectMap, setProjectMap] = useState<ProjectMap | null>(null);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [fileFilter, setFileFilter] = useState<string>("");
-  const [activeTab, setActiveTab] = useState<ActiveTab>("inspector");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("graph");
 
   const [scanning, setScanning] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -69,6 +74,8 @@ export default function App() {
 
   // Architecture Docs state
   const [archDocsMd, setArchDocsMd] = useState<string>("");
+  const [archViewMode, setArchViewMode] = useState<"preview" | "raw">("preview");
+  const [knowledgeViewMode, setKnowledgeViewMode] = useState<"preview" | "raw">("preview");
 
   // Load demo data automatically when opened in a plain browser
   useEffect(() => {
@@ -359,6 +366,13 @@ export default function App() {
         <main className="main-panel">
           <nav className="tabs">
             <button
+              className={`tab-btn ${activeTab === "graph" ? "active" : ""}`}
+              onClick={() => setActiveTab("graph")}
+            >
+              <Share2 size={14} />
+              Dependency Graph
+            </button>
+            <button
               className={`tab-btn ${activeTab === "inspector" ? "active" : ""}`}
               onClick={() => setActiveTab("inspector")}
             >
@@ -392,7 +406,7 @@ export default function App() {
             </button>
           </nav>
 
-          <div className="tab-content">
+          <div className={`tab-content ${activeTab === "graph" ? "tab-content-graph" : ""}`}>
             {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
             {statusMsg && (
               <div className="alert alert-success">{statusMsg}</div>
@@ -411,6 +425,14 @@ export default function App() {
               </div>
             ) : (
               <>
+                {/* TAB 0: DEPENDENCY GRAPH */}
+                {activeTab === "graph" && (
+                  <DependencyGraph
+                    projectMap={projectMap}
+                    onInspectFile={selectFileAndInspect}
+                  />
+                )}
+
                 {/* TAB 1: INSPECTOR */}
                 {activeTab === "inspector" && (
                   <>
@@ -978,10 +1000,30 @@ export default function App() {
                     <div className="card">
                       <h3 className="card-title">
                         <span>INDEX.md Preview</span>
+                        <div className="segmented-toggle">
+                          <button
+                            className={`seg-btn ${knowledgeViewMode === "preview" ? "active" : ""}`}
+                            onClick={() => setKnowledgeViewMode("preview")}
+                          >
+                            <Eye size={12} />
+                            Preview
+                          </button>
+                          <button
+                            className={`seg-btn ${knowledgeViewMode === "raw" ? "active" : ""}`}
+                            onClick={() => setKnowledgeViewMode("raw")}
+                          >
+                            <Code2 size={12} />
+                            Raw
+                          </button>
+                        </div>
                       </h3>
-                      <pre className="markdown-preview">
-                        {knowledgeIndexMd}
-                      </pre>
+                      {knowledgeViewMode === "preview" ? (
+                        <MarkdownRenderer content={knowledgeIndexMd} />
+                      ) : (
+                        <pre className="markdown-preview">
+                          {knowledgeIndexMd}
+                        </pre>
+                      )}
                     </div>
                   </>
                 )}
@@ -994,17 +1036,39 @@ export default function App() {
                         <BookOpen size={16} />
                         Architecture Docs (ARCHITECTURE.md)
                       </h2>
-                      <button
-                        className="btn btn-primary"
-                        onClick={() => void handleExportArchitectureDocs()}
-                        disabled={!inTauri}
-                      >
-                        <Download size={14} />
-                        Export ARCHITECTURE.md
-                      </button>
+                      <div className="toolbar-inline">
+                        <div className="segmented-toggle">
+                          <button
+                            className={`seg-btn ${archViewMode === "preview" ? "active" : ""}`}
+                            onClick={() => setArchViewMode("preview")}
+                          >
+                            <Eye size={13} />
+                            Preview
+                          </button>
+                          <button
+                            className={`seg-btn ${archViewMode === "raw" ? "active" : ""}`}
+                            onClick={() => setArchViewMode("raw")}
+                          >
+                            <Code2 size={13} />
+                            Raw Markdown
+                          </button>
+                        </div>
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => void handleExportArchitectureDocs()}
+                          disabled={!inTauri}
+                        >
+                          <Download size={14} />
+                          Export ARCHITECTURE.md
+                        </button>
+                      </div>
                     </div>
                     <div className="card">
-                      <pre className="markdown-preview">{archDocsMd}</pre>
+                      {archViewMode === "preview" ? (
+                        <MarkdownRenderer content={archDocsMd} />
+                      ) : (
+                        <pre className="markdown-preview">{archDocsMd}</pre>
+                      )}
                     </div>
                   </>
                 )}

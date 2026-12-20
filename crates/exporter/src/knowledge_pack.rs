@@ -7,8 +7,8 @@ use csg_core::{FileNode, ProjectMap, ReferenceEdge};
 use serde::{Deserialize, Serialize};
 
 use crate::util::{
-    format_export_kind, format_language, format_symbol_kind, format_visibility,
-    group_files_by_module, slugify_module,
+    compute_symbol_reference_summary, format_export_kind, format_language, format_symbol_kind,
+    format_visibility, group_files_by_module, slugify_module,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,6 +97,41 @@ pub fn render_knowledge_index(map: &ProjectMap) -> String {
                 out,
                 "| `{}` | {} | {} |",
                 hub.file_id, hub.in_degree, hub.out_degree
+            );
+        }
+        let _ = writeln!(out);
+    }
+
+    // High-Impact Hub Symbols (Functions, Constants, Variables, Types)
+    let sym_summary = compute_symbol_reference_summary(map);
+    let _ = writeln!(
+        out,
+        "## High-Impact Hub Symbols (Functions, Constants, Variables)\n"
+    );
+    let sym_hubs: Vec<_> = sym_summary
+        .hubs
+        .iter()
+        .filter(|h| h.in_refs > 0)
+        .take(20)
+        .collect();
+    if sym_hubs.is_empty() {
+        let _ = writeln!(out, "_No high-impact hub symbols detected._\n");
+    } else {
+        let _ = writeln!(
+            out,
+            "| Symbol | Kind | File | Referenced By (In) | Uses (Out) |"
+        );
+        let _ = writeln!(out, "| :--- | :--- | :--- | ---: | ---: |");
+        for hub in sym_hubs {
+            let _ = writeln!(
+                out,
+                "| `{}` | `{}` | `{}:{}` | {} | {} |",
+                hub.name,
+                format_symbol_kind(hub.kind),
+                hub.file_id,
+                hub.start_line,
+                hub.in_refs,
+                hub.out_refs
             );
         }
         let _ = writeln!(out);

@@ -5,7 +5,53 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::Language;
 
-const SKIPPED_DIRS: &[&str] = &["node_modules", "target", "dist", ".git", "build"];
+const SKIPPED_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    ".git",
+    "build",
+    "__tests__",
+    "__mocks__",
+    "tests",
+    "test",
+    "e2e",
+    "cypress",
+    "playwright",
+    ".test-fixtures",
+];
+
+/// Returns `true` if the file path looks like a unit/integration/e2e test file.
+pub fn is_test_file(path: &Path) -> bool {
+    let Some(file_name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    let lower = file_name.to_ascii_lowercase();
+
+    // Rust test file conventions
+    if lower == "tests.rs"
+        || lower.ends_with("_test.rs")
+        || lower.ends_with("_tests.rs")
+        || (lower.starts_with("test_") && lower.ends_with(".rs"))
+    {
+        return true;
+    }
+
+    // JS/TS test & spec file conventions (*.test.*, *.spec.*, *.e2e.*)
+    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+        let stem_lower = stem.to_ascii_lowercase();
+        if stem_lower.ends_with(".test")
+            || stem_lower.ends_with(".spec")
+            || stem_lower.ends_with(".e2e")
+            || stem_lower.ends_with("_test")
+            || stem_lower.ends_with("_spec")
+        {
+            return true;
+        }
+    }
+
+    false
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DiscoveredFile {
@@ -77,6 +123,9 @@ pub fn discover_files(root: &Path) -> Result<Vec<DiscoveredFile>, String> {
         }
 
         let abs_path = entry.path().to_path_buf();
+        if is_test_file(&abs_path) {
+            continue;
+        }
         let Some(language) = detect_language(&abs_path) else {
             continue;
         };
@@ -168,5 +217,30 @@ mod tests {
         let discovered = discover_files(root).unwrap();
         let rels: Vec<&str> = discovered.iter().map(|f| f.rel_path.as_str()).collect();
         assert_eq!(rels, vec!["kept.ts"]);
+    }
+
+    #[test]
+    fn skips_test_files_and_test_directories() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::create_dir_all(root.join("src/__tests__")).unwrap();
+        fs::create_dir_all(root.join("tests")).unwrap();
+        fs::create_dir_all(root.join("e2e")).unwrap();
+
+        fs::write(root.join("src/service.ts"), "export const run = () => {};").unwrap();
+        fs::write(root.join("src/service.test.ts"), "test('ok', () => {});").unwrap();
+        fs::write(root.join("src/service.spec.tsx"), "test('ok', () => {});").unwrap();
+        fs::write(root.join("src/lib.rs"), "pub fn ok() {}").unwrap();
+        fs::write(root.join("src/lib_test.rs"), "#[test] fn t() {}").unwrap();
+        fs::write(root.join("src/tests.rs"), "#[test] fn t() {}").unwrap();
+        fs::write(root.join("src/__tests__/helper.ts"), "export {};").unwrap();
+        fs::write(root.join("tests/integration.rs"), "#[test] fn it() {}").unwrap();
+        fs::write(root.join("e2e/app.e2e.ts"), "export {};").unwrap();
+
+        let discovered = discover_files(root).unwrap();
+        let rels: Vec<&str> = discovered.iter().map(|f| f.rel_path.as_str()).collect();
+        assert_eq!(rels, vec!["src/lib.rs", "src/service.ts"]);
     }
 }

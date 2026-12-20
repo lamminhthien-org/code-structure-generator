@@ -1,6 +1,157 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use csg_core::{ExportKind, FileNode, Language, ProjectMap, SymbolKind, Visibility};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SymbolHubInfo {
+    pub symbol_id: String,
+    pub name: String,
+    pub kind: SymbolKind,
+    pub file_id: String,
+    pub start_line: usize,
+    pub in_refs: usize,
+    pub out_refs: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AggregatedSymbolEdge {
+    pub from_id: String,
+    pub from_label: String,
+    pub to_id: String,
+    pub to_label: String,
+    pub count: usize,
+    pub has_call: bool,
+}
+
+pub struct SymbolReferenceSummary {
+    pub hubs: Vec<SymbolHubInfo>,
+    pub edges: Vec<AggregatedSymbolEdge>,
+}
+
+/// Compute symbol-level reference hubs and aggregated symbol-to-symbol edges
+/// from `map.files` and `map.symbol_edges`.
+pub fn compute_symbol_reference_summary(map: &ProjectMap) -> SymbolReferenceSummary {
+    struct SymMeta<'a> {
+        id: &'a str,
+        name: &'a str,
+        kind: SymbolKind,
+        file_id: &'a str,
+        start_line: usize,
+    }
+
+    let mut by_id: HashMap<&str, SymMeta<'_>> = HashMap::new();
+    let mut by_file_and_name: HashMap<(&str, &str), &str> = HashMap::new();
+
+    for file in &map.files {
+        for sym in &file.symbols {
+            by_id.insert(
+                sym.id.as_str(),
+                SymMeta {
+                    id: sym.id.as_str(),
+                    name: sym.name.as_str(),
+                    kind: sym.kind,
+                    file_id: file.id.as_str(),
+                    start_line: sym.span.start_line,
+                },
+            );
+            by_file_and_name.insert((file.id.as_str(), sym.name.as_str()), sym.id.as_str());
+        }
+    }
+
+    let mut edge_map: BTreeMap<(&str, &str), (usize, bool)> = BTreeMap::new();
+    for edge in &map.symbol_edges {
+        let Some(from_meta) = by_id.get(edge.from_symbol_id.as_str()) else {
+            continue;
+        };
+        let to_id = if !edge.to_symbol_id.is_empty() && by_id.contains_key(edge.to_symbol_id.as_str())
+        {
+            edge.to_symbol_id.as_str()
+        } else if let Some(&resolved) =
+            by_file_and_name.get(&(edge.to_file_id.as_str(), edge.to_symbol_name.as_str()))
+        {
+            resolved
+        } else {
+            continue;
+        };
+
+        if from_meta.id == to_id {
+            continue;
+        }
+
+        let entry = edge_map.entry((from_meta.id, to_id)).or_insert((0, false));
+        entry.0 += 1;
+        if edge.is_call {
+            entry.1 = true;
+        }
+    }
+
+    let mut in_counts: HashMap<&str, usize> = HashMap::new();
+    let mut out_counts: HashMap<&str, usize> = HashMap::new();
+    let mut edges: Vec<AggregatedSymbolEdge> = Vec::with_capacity(edge_map.len());
+
+    for ((from_id, to_id), (count, has_call)) in edge_map {
+        *out_counts.entry(from_id).or_insert(0) += 1;
+        *in_counts.entry(to_id).or_insert(0) += 1;
+
+        let from_meta = &by_id[from_id];
+        let to_meta = &by_id[to_id];
+        edges.push(AggregatedSymbolEdge {
+            from_id: from_id.to_string(),
+            from_label: format!(
+                "{} {} ({})",
+                format_symbol_kind(from_meta.kind),
+                from_meta.name,
+                from_meta.file_id.rsplit('/').next().unwrap_or(from_meta.file_id)
+            ),
+            to_id: to_id.to_string(),
+            to_label: format!(
+                "{} {} ({})",
+                format_symbol_kind(to_meta.kind),
+                to_meta.name,
+                to_meta.file_id.rsplit('/').next().unwrap_or(to_meta.file_id)
+            ),
+            count,
+            has_call,
+        });
+    }
+
+    edges.sort_by(|a, b| {
+        b.count
+            .cmp(&a.count)
+            .then_with(|| a.from_id.cmp(&b.from_id))
+            .then_with(|| a.to_id.cmp(&b.to_id))
+    });
+
+    let mut hubs: Vec<SymbolHubInfo> = by_id
+        .values()
+        .filter_map(|meta| {
+            let in_refs = in_counts.get(meta.id).copied().unwrap_or(0);
+            let out_refs = out_counts.get(meta.id).copied().unwrap_or(0);
+            if in_refs == 0 && out_refs == 0 {
+                return None;
+            }
+            Some(SymbolHubInfo {
+                symbol_id: meta.id.to_string(),
+                name: meta.name.to_string(),
+                kind: meta.kind,
+                file_id: meta.file_id.to_string(),
+                start_line: meta.start_line,
+                in_refs,
+                out_refs,
+            })
+        })
+        .collect();
+
+    hubs.sort_by(|a, b| {
+        b.in_refs
+            .cmp(&a.in_refs)
+            .then_with(|| b.out_refs.cmp(&a.out_refs))
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.file_id.cmp(&b.file_id))
+    });
+
+    SymbolReferenceSummary { hubs, edges }
+}
 
 /// Group a relative file path into a deterministic top-level module/crate/package directory.
 ///

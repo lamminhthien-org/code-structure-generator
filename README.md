@@ -17,7 +17,7 @@
 
 <br />
 
-![Code Structure Generator — File Inspector & Impact Analysis](docs/screenshots/inspector.png)
+![Code Structure Generator — Symbol Reference Graph](docs/screenshots/symbol-graph.png)
 
 </div>
 
@@ -28,26 +28,33 @@
 <table>
   <tr>
     <td align="center" width="50%">
+      <img src="docs/screenshots/symbol-graph.png" alt="Symbol Reference Graph (Functions, Constants, Variables)" />
+      <br />
+      <sub><b>Symbol Reference Graph (Symbols | Files Toggle, 1–2 Hop Focus)</b></sub>
+    </td>
+    <td align="center" width="50%">
       <img src="docs/screenshots/inspector.png" alt="File Inspector and Impact Analysis" />
       <br />
       <sub><b>File Inspector, Symbols & N-Hop Impact Analysis</b></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/dependencies.png" alt="Dependencies, Hubs and Entry Points" />
       <br />
       <sub><b>High-Impact Hubs, Entry Points & Dependency Edges</b></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/knowledge-pack.png" alt="AI Knowledge Pack and Focused Context" />
       <br />
-      <sub><b>AI Agent Knowledge Pack & Focused Context Generator</b></sub>
+      <sub><b>AI Agent Knowledge Pack (File & Symbol Hubs) & Focused Context</b></sub>
     </td>
-    <td align="center" width="50%">
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
       <img src="docs/screenshots/architecture.png" alt="Architecture Docs with Mermaid Diagrams" />
       <br />
-      <sub><b>Human-Readable Architecture Docs (Mermaid)</b></sub>
+      <sub><b>Human-Readable Architecture Docs (File & Symbol Reference Mermaid Diagrams)</b></sub>
     </td>
   </tr>
 </table>
