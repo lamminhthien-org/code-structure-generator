@@ -7,7 +7,8 @@ use petgraph::Direction;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{
-    DependencyEdge, FileNode, HubMetric, Language, ProjectMap, ProjectMetrics, ReferenceEdge,
+    BusinessRule, DependencyEdge, FileNode, HubMetric, Language, ProjectMap, ProjectMetrics,
+    ReferenceEdge,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,10 +49,12 @@ pub fn build_project_map(
     let mut file_edges: Vec<DependencyEdge> = Vec::new();
     let mut seen_graph_edges: HashSet<(NodeIndex, NodeIndex)> = HashSet::new();
     let mut symbol_edges: Vec<ReferenceEdge> = Vec::new();
+    let mut business_rules: Vec<BusinessRule> = Vec::new();
     let mut total_symbols: usize = 0;
 
     for file in &files {
         total_symbols += file.symbols.len();
+        business_rules.extend(file.business_rules.iter().cloned());
 
         let from_idx = id_to_idx[&file.id];
         for imp in &file.imports {
@@ -133,10 +136,18 @@ pub fn build_project_map(
             .then_with(|| a.file_id.cmp(&b.file_id))
     });
 
+    business_rules.sort_by(|a, b| {
+        a.file_id
+            .cmp(&b.file_id)
+            .then_with(|| a.span.start_line.cmp(&b.span.start_line))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
     let metrics = ProjectMetrics {
         total_files: files.len(),
         total_symbols,
         total_edges: file_edges.len(),
+        total_business_rules: business_rules.len(),
         cycles,
         entry_points,
         orphan_files,
@@ -150,6 +161,7 @@ pub fn build_project_map(
         files,
         file_edges,
         symbol_edges,
+        business_rules,
         external_deps: external_deps_set.into_iter().collect(),
         diagnostics,
         metrics,
@@ -259,6 +271,7 @@ mod tests {
                 .collect(),
             exports: vec![],
             symbols: vec![],
+            business_rules: vec![],
         }
     }
 

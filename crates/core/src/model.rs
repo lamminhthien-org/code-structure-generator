@@ -86,6 +86,17 @@ pub struct ExportRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BusinessRule {
+    pub id: String,
+    pub name: String,
+    pub suite: Vec<String>,
+    pub file_id: String,
+    pub span: Span,
+    pub framework: String,
+    pub exercised_symbols: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileNode {
     pub id: String,
     pub rel_path: String,
@@ -96,6 +107,8 @@ pub struct FileNode {
     pub imports: Vec<ImportRecord>,
     pub exports: Vec<ExportRecord>,
     pub symbols: Vec<SymbolNode>,
+    #[serde(default)]
+    pub business_rules: Vec<BusinessRule>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +142,8 @@ pub struct ProjectMetrics {
     pub total_files: usize,
     pub total_symbols: usize,
     pub total_edges: usize,
+    #[serde(default)]
+    pub total_business_rules: usize,
     pub cycles: Vec<Vec<String>>,
     pub entry_points: Vec<String>,
     pub orphan_files: Vec<String>,
@@ -143,6 +158,8 @@ pub struct ProjectMap {
     pub files: Vec<FileNode>,
     pub file_edges: Vec<DependencyEdge>,
     pub symbol_edges: Vec<ReferenceEdge>,
+    #[serde(default)]
+    pub business_rules: Vec<BusinessRule>,
     pub external_deps: Vec<String>,
     pub diagnostics: Vec<String>,
     pub metrics: ProjectMetrics,

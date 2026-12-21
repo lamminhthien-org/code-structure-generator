@@ -58,6 +58,16 @@ export interface ExportRecord {
   line: number;
 }
 
+export interface BusinessRule {
+  id: string;
+  name: string;
+  suite: string[];
+  file_id: string;
+  span: Span;
+  framework: string;
+  exercised_symbols: string[];
+}
+
 export interface FileNode {
   id: string;
   rel_path: string;
@@ -68,6 +78,7 @@ export interface FileNode {
   imports: ImportRecord[];
   exports: ExportRecord[];
   symbols: SymbolNode[];
+  business_rules: BusinessRule[];
 }
 
 export interface DependencyEdge {
@@ -97,6 +108,7 @@ export interface ProjectMetrics {
   total_files: number;
   total_symbols: number;
   total_edges: number;
+  total_business_rules: number;
   cycles: string[][];
   entry_points: string[];
   orphan_files: string[];
@@ -110,6 +122,7 @@ export interface ProjectMap {
   files: FileNode[];
   file_edges: DependencyEdge[];
   symbol_edges: ReferenceEdge[];
+  business_rules: BusinessRule[];
   external_deps: string[];
   diagnostics: string[];
   metrics: ProjectMetrics;

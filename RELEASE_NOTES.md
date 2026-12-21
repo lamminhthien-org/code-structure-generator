@@ -1,3 +1,18 @@
+# Release v0.4.0
+
+## What's New
+- **Business Rules & Test Scenarios Extraction (Resolves #1)**:
+  - Automatically analyzes test suites to extract human- and AI-readable business rules and test scenarios without polluting the production dependency graph.
+  - **TypeScript / JavaScript**: Extracts nested `describe`/`context`/`suite` and `it`/`test`/`specify` scenarios (including `.only`, `.skip`, `.each`), detects the test framework (`vitest`, `jest`, `mocha`, `playwright`, `node:test`, `bun:test`), and lists exercised production symbols.
+  - **Rust**: Extracts `#[test]` / `#[tokio::test]` / `#[rstest]` functions from inline `#[cfg(test)] mod tests` and dedicated test files (`tests/*.rs`, `*_test.rs`), humanizing test names and linking exercised symbols.
+- **Business Rules Tab in Desktop UI**:
+  - Added a dedicated **Business Rules** tab with an interactive searchable Explorer (filter by rule name, suite, test file, or exercised symbol), **Preview** / **Raw MD** modes, **Copy MD**, and **Export `BUSINESS_RULES.md`**.
+- **CLI & AI Knowledge Pack Integration**:
+  - Added `csg rules <path> [--out <file>]` CLI command to print or export `BUSINESS_RULES.md`.
+  - Auto-saved sibling analysis folders (`<project>-code-structure-analyze`) now include `BUSINESS_RULES.md`, and the `/code-structure` AI skill documentation references it.
+
+---
+
 # Release v0.3.0
 
 ## What's New

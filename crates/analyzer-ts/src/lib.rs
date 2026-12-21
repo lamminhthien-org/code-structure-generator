@@ -1,12 +1,12 @@
 //! TypeScript and JavaScript static analyzer powered by Oxc.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
 use csg_core::{
-    normalize_rel_path, DiscoveredFile, ExportKind, ExportRecord, FileNode, ImportRecord, Language,
-    LanguageAnalyzer, Span, SymbolKind, SymbolNode, SymbolRef, Visibility,
+    normalize_rel_path, BusinessRule, DiscoveredFile, ExportKind, ExportRecord, FileNode,
+    ImportRecord, Language, LanguageAnalyzer, Span, SymbolKind, SymbolNode, SymbolRef, Visibility,
 };
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
@@ -90,6 +90,7 @@ impl LanguageAnalyzer for TsAnalyzer {
             imports: Vec::new(),
             exports: Vec::new(),
             symbols: Vec::new(),
+            business_rules: Vec::new(),
             imported_bindings: HashMap::new(),
             exported_local_names: HashSet::new(),
             local_symbol_names: HashSet::new(),
@@ -107,6 +108,7 @@ impl LanguageAnalyzer for TsAnalyzer {
             imports: extractor.imports,
             exports: extractor.exports,
             symbols: extractor.symbols,
+            business_rules: extractor.business_rules,
         })
     }
 }
@@ -205,6 +207,7 @@ struct FileExtractor<'a> {
     imports: Vec<ImportRecord>,
     exports: Vec<ExportRecord>,
     symbols: Vec<SymbolNode>,
+    business_rules: Vec<BusinessRule>,
     imported_bindings: HashMap<String, ImportedBinding>,
     exported_local_names: HashSet<String>,
     local_symbol_names: HashSet<String>,
@@ -510,6 +513,20 @@ impl<'a> FileExtractor<'a> {
                 }
             }
         }
+
+        // Pass 3: Extract business rules / test scenarios from test blocks.
+        let framework = detect_ts_test_framework(&self.imports);
+        let mut rule_collector = TestRuleCollector {
+            file_id: self.file_id,
+            line_index: self.line_index,
+            imported_bindings: &self.imported_bindings,
+            local_symbol_names: &self.local_symbol_names,
+            framework,
+            suite_stack: Vec::new(),
+            rules: Vec::new(),
+        };
+        rule_collector.visit_program(program);
+        self.business_rules = rule_collector.rules;
     }
 
     fn collect_require_bindings(&mut self, var_decl: &VariableDeclaration<'_>) {
@@ -998,6 +1015,208 @@ fn extract_require_specifier(expr: &Expression<'_>) -> Option<String> {
     }
 }
 
+fn detect_ts_test_framework(imports: &[ImportRecord]) -> &'static str {
+    for imp in imports {
+        let spec = imp.raw_specifier.as_str();
+        if spec == "vitest" || spec.starts_with("vitest/") {
+            return "vitest";
+        }
+        if spec == "@jest/globals" || spec == "jest" {
+            return "jest";
+        }
+        if spec == "@playwright/test" {
+            return "playwright";
+        }
+        if spec == "node:test" {
+            return "node:test";
+        }
+        if spec == "mocha" {
+            return "mocha";
+        }
+        if spec == "bun:test" {
+            return "bun:test";
+        }
+    }
+    "js/ts-test"
+}
+
+fn is_ts_test_noise(name: &str) -> bool {
+    matches!(
+        name,
+        "expect"
+            | "describe"
+            | "it"
+            | "test"
+            | "context"
+            | "suite"
+            | "specify"
+            | "vi"
+            | "jest"
+            | "assert"
+            | "beforeEach"
+            | "afterEach"
+            | "beforeAll"
+            | "afterAll"
+            | "console"
+            | "Promise"
+            | "Object"
+            | "Array"
+            | "Number"
+            | "String"
+            | "Boolean"
+            | "Error"
+            | "Date"
+            | "Math"
+            | "JSON"
+            | "setTimeout"
+            | "clearTimeout"
+    )
+}
+
+enum TestCallKind {
+    Suite,
+    Case,
+}
+
+fn classify_test_callee(callee: &Expression<'_>) -> Option<TestCallKind> {
+    let root_name = match callee {
+        Expression::Identifier(id) => Some(id.name.as_str()),
+        Expression::StaticMemberExpression(member) => match &member.object {
+            Expression::Identifier(id) => Some(id.name.as_str()),
+            Expression::StaticMemberExpression(inner) => match &inner.object {
+                Expression::Identifier(id) => Some(id.name.as_str()),
+                _ => None,
+            },
+            _ => None,
+        },
+        // Handles `describe.each(...)('name', fn)` and `it.each(...)('name', fn)`
+        Expression::CallExpression(inner_call) => match &inner_call.callee {
+            Expression::StaticMemberExpression(member) => match &member.object {
+                Expression::Identifier(id) => Some(id.name.as_str()),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    }?;
+
+    match root_name {
+        "describe" | "context" | "suite" => Some(TestCallKind::Suite),
+        "it" | "test" | "specify" => Some(TestCallKind::Case),
+        _ => None,
+    }
+}
+
+fn extract_string_arg(arg: &Argument<'_>) -> Option<String> {
+    match arg {
+        Argument::StringLiteral(lit) => {
+            let text = lit.value.as_str().trim();
+            if text.is_empty() {
+                None
+            } else {
+                Some(text.to_string())
+            }
+        }
+        Argument::TemplateLiteral(tpl) => {
+            let joined: String = tpl
+                .quasis
+                .iter()
+                .map(|q| q.value.raw.as_str())
+                .collect::<Vec<_>>()
+                .join("${...}");
+            let text = joined.trim();
+            if text.is_empty() {
+                None
+            } else {
+                Some(text.to_string())
+            }
+        }
+        _ => None,
+    }
+}
+
+struct TestRuleCollector<'a> {
+    file_id: &'a str,
+    line_index: &'a LineIndex,
+    imported_bindings: &'a HashMap<String, ImportedBinding>,
+    local_symbol_names: &'a HashSet<String>,
+    framework: &'static str,
+    suite_stack: Vec<String>,
+    rules: Vec<BusinessRule>,
+}
+
+impl<'a> Visit<'a> for TestRuleCollector<'a> {
+    fn visit_call_expression(&mut self, call: &oxc_ast::ast::CallExpression<'a>) {
+        if let Some(kind) = classify_test_callee(&call.callee) {
+            if let Some(label) = call.arguments.first().and_then(extract_string_arg) {
+                match kind {
+                    TestCallKind::Suite => {
+                        self.suite_stack.push(label);
+                        for arg in call.arguments.iter().skip(1) {
+                            self.visit_argument(arg);
+                        }
+                        self.suite_stack.pop();
+                        return;
+                    }
+                    TestCallKind::Case => {
+                        let span = self.line_index.span_of(call.span);
+                        let mut exercised: BTreeSet<String> = BTreeSet::new();
+
+                        if let Some(cb_arg) = call.arguments.get(1) {
+                            let mut ref_collector = ReferenceCollector::new(
+                                self.file_id,
+                                self.line_index,
+                                self.imported_bindings,
+                                self.local_symbol_names,
+                                "",
+                            );
+                            match cb_arg {
+                                Argument::ArrowFunctionExpression(arrow) => {
+                                    ref_collector.visit_function_body(&arrow.body);
+                                }
+                                Argument::FunctionExpression(func) => {
+                                    if let Some(body) = &func.body {
+                                        ref_collector.visit_function_body(body);
+                                    }
+                                }
+                                _ => {}
+                            }
+                            for r in ref_collector.into_refs() {
+                                if !is_ts_test_noise(&r.target_name) {
+                                    exercised.insert(r.target_name);
+                                }
+                            }
+                        }
+
+                        let suite_prefix = if self.suite_stack.is_empty() {
+                            String::new()
+                        } else {
+                            format!("{}::", self.suite_stack.join(" > "))
+                        };
+                        let id = format!(
+                            "{}::{suite_prefix}{label}@L{}",
+                            self.file_id, span.start_line
+                        );
+
+                        self.rules.push(BusinessRule {
+                            id,
+                            name: label,
+                            suite: self.suite_stack.clone(),
+                            file_id: self.file_id.to_string(),
+                            span,
+                            framework: self.framework.to_string(),
+                            exercised_symbols: exercised.into_iter().collect(),
+                        });
+                        return;
+                    }
+                }
+            }
+        }
+
+        oxc_ast_visit::walk::walk_call_expression(self, call);
+    }
+}
+
 fn extract_require_from_call(call: &oxc_ast::ast::CallExpression<'_>) -> Option<String> {
     let Expression::Identifier(id) = &call.callee else {
         return None;
@@ -1360,5 +1579,68 @@ export function Button({ label }: { label: string }) {
             && r.is_call
             && r.target_file_id.as_deref() == Some("src/helpers.ts")
             && r.target_symbol_id.as_deref() == Some("src/helpers.ts:renderLabel")));
+    }
+
+    #[test]
+    fn extracts_business_rules_from_ts_test_suites() {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path();
+
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(
+            root.join("src/cart.ts"),
+            "export function checkout(items: string[]) { return items.length > 0; }\n",
+        )
+        .unwrap();
+        let test_path = root.join("src/cart.test.ts");
+        fs::write(
+            &test_path,
+            r#"import { describe, it, expect } from 'vitest';
+import { checkout } from './cart';
+
+describe('CheckoutService', () => {
+    describe('when cart is empty', () => {
+        it('rejects checkout with empty cart', () => {
+            expect(checkout([])).toBe(false);
+        });
+    });
+
+    test('allows checkout when items exist', () => {
+        expect(checkout(['book'])).toBe(true);
+    });
+});
+"#,
+        )
+        .unwrap();
+
+        let analyzer = TsAnalyzer::new();
+        let discovered = DiscoveredFile {
+            id: "src/cart.test.ts".to_string(),
+            rel_path: "src/cart.test.ts".to_string(),
+            abs_path: test_path,
+            language: Language::TypeScript,
+            size_bytes: 300,
+        };
+        let node = analyzer.analyze_file(root, &discovered).unwrap();
+
+        assert_eq!(node.business_rules.len(), 2);
+        assert_eq!(
+            node.business_rules[0].name,
+            "rejects checkout with empty cart"
+        );
+        assert_eq!(
+            node.business_rules[0].suite,
+            vec!["CheckoutService", "when cart is empty"]
+        );
+        assert_eq!(node.business_rules[0].framework, "vitest");
+        assert!(node.business_rules[0]
+            .exercised_symbols
+            .contains(&"checkout".to_string()));
+
+        assert_eq!(
+            node.business_rules[1].name,
+            "allows checkout when items exist"
+        );
+        assert_eq!(node.business_rules[1].suite, vec!["CheckoutService"]);
     }
 }

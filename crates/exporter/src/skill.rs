@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use csg_core::ProjectMap;
 use serde::{Deserialize, Serialize};
 
-use crate::{export_architecture_docs, export_knowledge_pack};
+use crate::{export_architecture_docs, export_business_rules_docs, export_knowledge_pack};
 
 pub const SKILL_NAME: &str = "code-structure";
 
@@ -58,6 +58,7 @@ pub fn export_project_analysis(map: &ProjectMap) -> Result<AnalysisExportResult,
     let analysis_dir = default_analysis_dir(Path::new(&map.root_path))?;
     let manifest = export_knowledge_pack(map, &analysis_dir)?;
     export_architecture_docs(map, &analysis_dir.join("ARCHITECTURE.md"))?;
+    export_business_rules_docs(map, &analysis_dir.join("BUSINESS_RULES.md"))?;
 
     Ok(AnalysisExportResult {
         analysis_dir: analysis_dir.to_string_lossy().into_owned(),
@@ -90,6 +91,7 @@ Inside that folder you will find:
 
 - `INDEX.md` — High-level codebase summary, metrics, top hub files, dependency cycles, external dependencies, and links to all module docs.
 - `ARCHITECTURE.md` — Mermaid dependency graph and module reference.
+- `BUSINESS_RULES.md` — Business rules and test scenarios extracted from test suites (`describe`/`it`/`test`, `#[test]`) with exercised production symbols.
 - `modules/*.md` — Per-module breakdown with exported symbols, signatures, line ranges, imports, and cross-file callers/callees.
 - `graph.json` — Complete machine-readable `ProjectMap` (files, symbols, file edges, symbol edges, metrics).
 

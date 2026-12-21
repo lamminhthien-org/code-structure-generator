@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   BookOpen,
   Check,
+  ClipboardList,
   Code2,
   Copy,
   Download,
@@ -22,6 +23,7 @@ import DependencyGraph from "./components/DependencyGraph";
 import MarkdownRenderer from "./components/MarkdownRenderer";
 import {
   exportArchitectureDocs,
+  exportBusinessRules,
   exportKnowledgePack,
   getAiSkillStatus,
   getImpact,
@@ -30,6 +32,7 @@ import {
   pickFolder,
   pickSaveFile,
   previewArchitectureDocs,
+  previewBusinessRules,
   previewFocusedContext,
   previewKnowledgeIndex,
   saveProjectAnalysis,
@@ -43,7 +46,13 @@ import type {
   SkillInstallResult,
 } from "./types";
 
-type ActiveTab = "graph" | "inspector" | "dependencies" | "knowledge" | "architecture";
+type ActiveTab =
+  | "graph"
+  | "inspector"
+  | "dependencies"
+  | "rules"
+  | "knowledge"
+  | "architecture";
 
 function languageBadge(lang: Language): { label: string; cls: string } {
   switch (lang) {
@@ -94,6 +103,13 @@ export default function App() {
   const [archDocsMd, setArchDocsMd] = useState<string>("");
   const [archViewMode, setArchViewMode] = useState<"preview" | "raw">("preview");
   const [knowledgeViewMode, setKnowledgeViewMode] = useState<"preview" | "raw">("preview");
+
+  // Business Rules state
+  const [businessRulesMd, setBusinessRulesMd] = useState<string>("");
+  const [rulesViewMode, setRulesViewMode] = useState<"interactive" | "preview" | "raw">("interactive");
+  const [rulesFilter, setRulesFilter] = useState<string>("");
+  const [rulesVisibleCount, setRulesVisibleCount] = useState<number>(200);
+  const [copiedRulesMd, setCopiedRulesMd] = useState(false);
 
   // Load demo data automatically when opened in a plain browser, and check AI skill status
   useEffect(() => {
@@ -162,13 +178,15 @@ export default function App() {
         setFocusTarget(firstId);
       }
 
-      const [idxMd, archMd, saved] = await Promise.all([
+      const [idxMd, archMd, rulesMd, saved] = await Promise.all([
         previewKnowledgeIndex(map),
         previewArchitectureDocs(map),
+        previewBusinessRules(map),
         saveProjectAnalysis(map),
       ]);
       setKnowledgeIndexMd(idxMd);
       setArchDocsMd(archMd);
+      setBusinessRulesMd(rulesMd);
       setAnalysisDir(saved.analysis_dir);
       setCopiedPath(false);
     } catch (err) {
@@ -267,6 +285,52 @@ export default function App() {
       setErrorMsg(String(err));
     }
   }
+
+  async function handleExportBusinessRules() {
+    if (!projectMap) return;
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const outPath = await pickSaveFile(
+        "BUSINESS_RULES.md",
+        "Export BUSINESS_RULES.md"
+      );
+      if (!outPath) return;
+      await exportBusinessRules(projectMap, outPath);
+      setStatusMsg(`Exported Business Rules to ${outPath}.`);
+    } catch (err) {
+      setErrorMsg(String(err));
+    }
+  }
+
+  async function handleCopyBusinessRulesMd() {
+    if (!businessRulesMd) return;
+    try {
+      await navigator.clipboard.writeText(businessRulesMd);
+      setCopiedRulesMd(true);
+      setTimeout(() => setCopiedRulesMd(false), 2000);
+    } catch (err) {
+      setErrorMsg(`Failed to copy markdown: ${String(err)}`);
+    }
+  }
+
+  const fileIdSet = useMemo(() => {
+    return new Set(projectMap?.files.map((f) => f.id) ?? []);
+  }, [projectMap]);
+
+  const filteredBusinessRules = useMemo(() => {
+    if (!projectMap) return [];
+    const q = rulesFilter.trim().toLowerCase();
+    const list = projectMap.business_rules ?? [];
+    if (!q) return list;
+    return list.filter(
+      (r) =>
+        r.name.toLowerCase().includes(q) ||
+        r.file_id.toLowerCase().includes(q) ||
+        r.suite.some((s) => s.toLowerCase().includes(q)) ||
+        r.exercised_symbols.some((sym) => sym.toLowerCase().includes(q))
+    );
+  }, [projectMap, rulesFilter]);
 
   function selectFileAndInspect(fileId: string) {
     setSelectedFileId(fileId);
@@ -478,6 +542,18 @@ export default function App() {
             >
               <Network size={14} />
               Dependencies &amp; Hubs
+            </button>
+            <button
+              className={`tab-btn ${activeTab === "rules" ? "active" : ""}`}
+              onClick={() => setActiveTab("rules")}
+            >
+              <ClipboardList size={14} />
+              Business Rules
+              {projectMap && (projectMap.business_rules?.length ?? 0) > 0 && (
+                <span className="pill" style={{ marginLeft: 4 }}>
+                  {projectMap.business_rules.length}
+                </span>
+              )}
             </button>
             <button
               className={`tab-btn ${activeTab === "knowledge" ? "active" : ""}`}
@@ -1116,6 +1192,180 @@ export default function App() {
                         </pre>
                       )}
                     </div>
+                  </>
+                )}
+
+                {/* TAB 3: BUSINESS RULES */}
+                {activeTab === "rules" && (
+                  <>
+                    <div className="section-header">
+                      <h2 className="section-title">
+                        <ClipboardList size={16} />
+                        Business Rules &amp; Test Scenarios (
+                        {projectMap.business_rules?.length ?? 0})
+                      </h2>
+                      <div className="toolbar-inline">
+                        <div className="segmented-toggle">
+                          <button
+                            className={`seg-btn ${rulesViewMode === "interactive" ? "active" : ""}`}
+                            onClick={() => setRulesViewMode("interactive")}
+                          >
+                            <ClipboardList size={13} />
+                            Explorer
+                          </button>
+                          <button
+                            className={`seg-btn ${rulesViewMode === "preview" ? "active" : ""}`}
+                            onClick={() => setRulesViewMode("preview")}
+                          >
+                            <Eye size={13} />
+                            Preview
+                          </button>
+                          <button
+                            className={`seg-btn ${rulesViewMode === "raw" ? "active" : ""}`}
+                            onClick={() => setRulesViewMode("raw")}
+                          >
+                            <Code2 size={13} />
+                            Raw MD
+                          </button>
+                        </div>
+                        <button
+                          className="btn"
+                          onClick={() => void handleCopyBusinessRulesMd()}
+                          disabled={!businessRulesMd}
+                        >
+                          {copiedRulesMd ? <Check size={14} /> : <Copy size={14} />}
+                          {copiedRulesMd ? "Copied" : "Copy MD"}
+                        </button>
+                        <button
+                          className="btn btn-primary"
+                          onClick={() => void handleExportBusinessRules()}
+                          disabled={!inTauri}
+                        >
+                          <Download size={14} />
+                          Export BUSINESS_RULES.md
+                        </button>
+                      </div>
+                    </div>
+
+                    {rulesViewMode === "interactive" ? (
+                      <div className="card">
+                        <div className="toolbar-inline" style={{ marginBottom: 12 }}>
+                          <div className="search-box" style={{ flex: 1 }}>
+                            <Search size={13} className="search-icon" />
+                            <input
+                              className="input"
+                              type="text"
+                              placeholder="Filter by rule name, suite, test file, or exercised symbol..."
+                              value={rulesFilter}
+                              onChange={(e) => {
+                                setRulesFilter(e.target.value);
+                                setRulesVisibleCount(200);
+                              }}
+                            />
+                          </div>
+                          <span className="muted" style={{ fontSize: 12 }}>
+                            Showing {filteredBusinessRules.length} of{" "}
+                            {projectMap.business_rules?.length ?? 0}
+                          </span>
+                        </div>
+
+                        {filteredBusinessRules.length === 0 ? (
+                          <div className="empty-state" style={{ padding: "28px 12px" }}>
+                            {(projectMap.business_rules?.length ?? 0) === 0
+                              ? "No test cases or business rules detected in this repository."
+                              : "No business rules match your filter."}
+                          </div>
+                        ) : (
+                          <div className="table-wrap">
+                            <table className="data-table">
+                              <thead>
+                                <tr>
+                                  <th>Business Rule / Test Scenario</th>
+                                  <th>Suite / Context</th>
+                                  <th>Test File</th>
+                                  <th>Exercised Symbols</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {filteredBusinessRules
+                                  .slice(0, rulesVisibleCount)
+                                  .map((rule) => (
+                                  <tr key={rule.id}>
+                                    <td>
+                                      <strong>{rule.name}</strong>
+                                      <div className="muted" style={{ fontSize: 11 }}>
+                                        L{rule.span.start_line}-L{rule.span.end_line} ·{" "}
+                                        <code>{rule.framework}</code>
+                                      </div>
+                                    </td>
+                                    <td>
+                                      {rule.suite.length > 0 ? (
+                                        <span className="pill">
+                                          {rule.suite.join(" > ")}
+                                        </span>
+                                      ) : (
+                                        <span className="muted">—</span>
+                                      )}
+                                    </td>
+                                    <td>
+                                      {fileIdSet.has(rule.file_id) ? (
+                                        <button
+                                          className="link-btn"
+                                          onClick={() => selectFileAndInspect(rule.file_id)}
+                                        >
+                                          {rule.file_id}
+                                        </button>
+                                      ) : (
+                                        <code>{rule.file_id}</code>
+                                      )}
+                                    </td>
+                                    <td>
+                                      {rule.exercised_symbols.length > 0 ? (
+                                        <div style={{ display: "flex", flexWrap: "wrap", gap: 4 }}>
+                                          {rule.exercised_symbols.slice(0, 6).map((sym) => (
+                                            <code key={sym} className="pill">
+                                              {sym}
+                                            </code>
+                                          ))}
+                                          {rule.exercised_symbols.length > 6 && (
+                                            <span className="muted" style={{ fontSize: 11 }}>
+                                              +{rule.exercised_symbols.length - 6}
+                                            </span>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <span className="muted">—</span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                            {filteredBusinessRules.length > rulesVisibleCount && (
+                              <div style={{ padding: "12px 0", textAlign: "center" }}>
+                                <button
+                                  className="btn"
+                                  onClick={() =>
+                                    setRulesVisibleCount((c) => c + 200)
+                                  }
+                                >
+                                  Show 200 more ({rulesVisibleCount} /{" "}
+                                  {filteredBusinessRules.length})
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="card">
+                        {rulesViewMode === "preview" ? (
+                          <MarkdownRenderer content={businessRulesMd} />
+                        ) : (
+                          <pre className="markdown-preview">{businessRulesMd}</pre>
+                        )}
+                      </div>
+                    )}
                   </>
                 )}
 

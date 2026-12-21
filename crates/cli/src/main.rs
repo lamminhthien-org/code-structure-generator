@@ -7,11 +7,13 @@ use clap::{Parser, Subcommand};
 use csg_analyzer_rust::RustAnalyzer;
 use csg_analyzer_ts::TsAnalyzer;
 use csg_core::{
-    build_project_map, discover_files, impact_analysis, FileNode, LanguageAnalyzer, ProjectMap,
+    build_project_map, discover_files, discover_test_files, impact_analysis, FileNode,
+    LanguageAnalyzer, ProjectMap,
 };
 use csg_exporter::{
-    export_architecture_docs, export_knowledge_pack, export_project_analysis, get_ai_skill_status,
-    install_ai_skill, render_focused_context,
+    export_architecture_docs, export_business_rules_docs, export_knowledge_pack,
+    export_project_analysis, get_ai_skill_status, install_ai_skill, render_business_rules_docs,
+    render_focused_context,
 };
 use rayon::prelude::*;
 
@@ -66,6 +68,14 @@ enum Commands {
         /// Path to the repository root
         path: PathBuf,
         /// Output file path (defaults to <path>/ARCHITECTURE.md)
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// Export Business Rules & Test Scenarios (BUSINESS_RULES.md) extracted from test suites
+    Rules {
+        /// Path to the repository root
+        path: PathBuf,
+        /// Optional output file path (prints to stdout if omitted)
         #[arg(long)]
         out: Option<PathBuf>,
     },
@@ -124,11 +134,37 @@ fn scan_project(root: &Path) -> Result<(ProjectMap, u128), String> {
         }
     }
 
-    let map = build_project_map(
+    let mut map = build_project_map(
         canonical_root.to_string_lossy().into_owned(),
         files,
         diagnostics,
     );
+
+    // Also analyze dedicated test files (`*.test.ts`, `*.spec.ts`, `tests/*.rs`, etc.)
+    // to extract business rules without adding test files to the production dependency graph.
+    if let Ok(test_files) = discover_test_files(&canonical_root) {
+        let test_results: Vec<Result<FileNode, String>> = test_files
+            .par_iter()
+            .filter_map(|file| {
+                let analyzer = analyzers.iter().find(|a| a.supports(file.language))?;
+                Some(analyzer.analyze_file(&canonical_root, file))
+            })
+            .collect();
+
+        for res in test_results {
+            if let Ok(node) = res {
+                map.business_rules.extend(node.business_rules);
+            }
+        }
+        map.business_rules.sort_by(|a, b| {
+            a.file_id
+                .cmp(&b.file_id)
+                .then_with(|| a.span.start_line.cmp(&b.span.start_line))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        map.metrics.total_business_rules = map.business_rules.len();
+    }
+
     let elapsed_ms = start.elapsed().as_millis();
     Ok((map, elapsed_ms))
 }
@@ -169,9 +205,10 @@ fn run() -> Result<(), String> {
 
             println!("Scanned: {}", map.root_path);
             println!(
-                "Files: {} | Symbols: {} | Edges: {} | Cycles: {} | Elapsed: {} ms",
+                "Files: {} | Symbols: {} | Rules: {} | Edges: {} | Cycles: {} | Elapsed: {} ms",
                 m.total_files,
                 m.total_symbols,
+                m.total_business_rules,
                 m.total_edges,
                 m.cycles.len(),
                 elapsed_ms
@@ -282,6 +319,22 @@ fn run() -> Result<(), String> {
                 map.metrics.total_symbols,
                 elapsed_ms
             );
+        }
+
+        Commands::Rules { path, out } => {
+            let (map, elapsed_ms) = scan_project(&path)?;
+            if let Some(out_path) = out {
+                export_business_rules_docs(&map, &out_path)?;
+                println!(
+                    "Exported business rules to {} ({} rules from {} files, {} ms)",
+                    out_path.display(),
+                    map.business_rules.len(),
+                    map.metrics.total_files,
+                    elapsed_ms
+                );
+            } else {
+                print!("{}", render_business_rules_docs(&map));
+            }
         }
 
         Commands::Impact { path, target, hops } => {

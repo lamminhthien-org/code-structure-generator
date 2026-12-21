@@ -513,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "csg-analyzer-rust"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "csg-core",
  "proc-macro2",
@@ -524,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "csg-analyzer-ts"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "csg-core",
  "oxc_allocator",
@@ -538,7 +538,7 @@ dependencies = [
 
 [[package]]
 name = "csg-core"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "ignore",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "csg-desktop"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "csg-analyzer-rust",
  "csg-analyzer-ts",
@@ -565,7 +565,7 @@ dependencies = [
 
 [[package]]
 name = "csg-exporter"
-version = "0.2.0"
+version = "0.4.0"
 dependencies = [
  "csg-core",
  "serde",

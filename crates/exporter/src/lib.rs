@@ -1,10 +1,12 @@
 mod architecture;
+mod business_rules;
 mod focused_context;
 mod knowledge_pack;
 mod skill;
 mod util;
 
 pub use architecture::{export_architecture_docs, render_architecture_docs};
+pub use business_rules::{export_business_rules_docs, render_business_rules_docs};
 pub use focused_context::render_focused_context;
 pub use knowledge_pack::{
     export_knowledge_pack, render_knowledge_index, KnowledgePackManifest, ModuleDocEntry,
@@ -80,6 +82,7 @@ mod tests {
                     is_call: true,
                 }],
             }],
+            business_rules: vec![],
         };
 
         let user_service = FileNode {
@@ -123,6 +126,7 @@ mod tests {
                     is_call: true,
                 }],
             }],
+            business_rules: vec![],
         };
 
         let db_client = FileNode {
@@ -152,6 +156,7 @@ mod tests {
                 },
                 references: vec![],
             }],
+            business_rules: vec![],
         };
 
         build_project_map("/repo", vec![app, user_service, db_client], vec![])
@@ -269,6 +274,7 @@ mod tests {
                 imports,
                 exports: vec![],
                 symbols: vec![],
+                business_rules: vec![],
             });
         }
 
@@ -299,6 +305,7 @@ mod tests {
         let out_path = std::path::PathBuf::from(&exported.analysis_dir);
         assert!(out_path.join("INDEX.md").exists());
         assert!(out_path.join("ARCHITECTURE.md").exists());
+        assert!(out_path.join("BUSINESS_RULES.md").exists());
         assert!(out_path.join("graph.json").exists());
         assert!(out_path.join("modules/src-services.md").exists());
 

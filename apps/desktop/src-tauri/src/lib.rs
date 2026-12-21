@@ -3,11 +3,13 @@ use std::path::PathBuf;
 use csg_analyzer_rust::RustAnalyzer;
 use csg_analyzer_ts::TsAnalyzer;
 use csg_core::{
-    build_project_map, discover_files, impact_analysis, ImpactResult, LanguageAnalyzer, ProjectMap,
+    build_project_map, discover_files, discover_test_files, impact_analysis, ImpactResult,
+    LanguageAnalyzer, ProjectMap,
 };
 use csg_exporter::{
-    export_architecture_docs, export_knowledge_pack, export_project_analysis, get_ai_skill_status,
-    install_ai_skill, render_architecture_docs, render_focused_context, render_knowledge_index,
+    export_architecture_docs, export_business_rules_docs, export_knowledge_pack,
+    export_project_analysis, get_ai_skill_status, install_ai_skill, render_architecture_docs,
+    render_business_rules_docs, render_focused_context, render_knowledge_index,
     AnalysisExportResult, KnowledgePackManifest, SkillInstallResult,
 };
 use rayon::prelude::*;
@@ -41,7 +43,33 @@ fn scan_project(root_path: String) -> Result<ProjectMap, String> {
         }
     }
 
-    Ok(build_project_map(root_path, files, diagnostics))
+    let mut map = build_project_map(root_path, files, diagnostics);
+
+    // Also analyze dedicated test files to extract business rules without polluting production graph.
+    if let Ok(test_files) = discover_test_files(&root) {
+        let test_results: Vec<Result<csg_core::FileNode, String>> = test_files
+            .par_iter()
+            .filter_map(|file| {
+                let analyzer = analyzers.iter().find(|a| a.supports(file.language))?;
+                Some(analyzer.analyze_file(&root, file))
+            })
+            .collect();
+
+        for res in test_results {
+            if let Ok(node) = res {
+                map.business_rules.extend(node.business_rules);
+            }
+        }
+        map.business_rules.sort_by(|a, b| {
+            a.file_id
+                .cmp(&b.file_id)
+                .then_with(|| a.span.start_line.cmp(&b.span.start_line))
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        map.metrics.total_business_rules = map.business_rules.len();
+    }
+
+    Ok(map)
 }
 
 #[tauri::command]
@@ -73,6 +101,16 @@ fn preview_focused_context(
 #[tauri::command]
 fn preview_architecture_docs(map: ProjectMap) -> String {
     render_architecture_docs(&map)
+}
+
+#[tauri::command]
+fn preview_business_rules(map: ProjectMap) -> String {
+    render_business_rules_docs(&map)
+}
+
+#[tauri::command]
+fn export_business_rules_cmd(map: ProjectMap, out_path: String) -> Result<(), String> {
+    export_business_rules_docs(&map, &PathBuf::from(out_path))
 }
 
 #[tauri::command]
@@ -113,6 +151,8 @@ pub fn run() {
             preview_knowledge_index,
             preview_focused_context,
             preview_architecture_docs,
+            preview_business_rules,
+            export_business_rules_cmd,
             export_knowledge_pack_cmd,
             export_architecture_docs_cmd,
             save_project_analysis_cmd,

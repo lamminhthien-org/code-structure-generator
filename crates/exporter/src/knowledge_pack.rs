@@ -62,6 +62,7 @@ pub fn render_knowledge_index(map: &ProjectMap) -> String {
     let _ = writeln!(out, "| Languages | {} |", languages);
     let _ = writeln!(out, "| Total Files | {} |", map.metrics.total_files);
     let _ = writeln!(out, "| Total Symbols | {} |", map.metrics.total_symbols);
+    let _ = writeln!(out, "| Business Rules (Tests) | {} |", map.metrics.total_business_rules);
     let _ = writeln!(out, "| File Dependency Edges | {} |", map.metrics.total_edges);
     let _ = writeln!(out, "| Cross-File Symbol Refs | {} |", map.symbol_edges.len());
     let _ = writeln!(out, "| Circular Dependencies | {} |", map.metrics.cycles.len());

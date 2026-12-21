@@ -100,6 +100,27 @@ export async function previewArchitectureDocs(map: ProjectMap): Promise<string> 
   return invoke<string>("preview_architecture_docs", { map });
 }
 
+export async function previewBusinessRules(map: ProjectMap): Promise<string> {
+  if (!isTauriRuntime()) {
+    const lines = map.business_rules.map(
+      (r) =>
+        `- **${r.name}** (\`${r.file_id}\` L${r.span.start_line}-L${r.span.end_line}, \`${r.framework}\`)`
+    );
+    return `# Business Rules & Test Scenarios (Demo Preview)\n\nTotal rules: ${map.business_rules.length}\n\n${lines.join("\n")}`;
+  }
+  return invoke<string>("preview_business_rules", { map });
+}
+
+export async function exportBusinessRules(
+  map: ProjectMap,
+  outPath: string
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    throw new Error("Exporting to disk requires the Tauri desktop runtime.");
+  }
+  return invoke<void>("export_business_rules_cmd", { map, outPath });
+}
+
 export async function exportKnowledgePack(
   map: ProjectMap,
   outDir: string
@@ -249,6 +270,7 @@ export function buildDemoProjectMap(rootPath: string): ProjectMap {
             ],
           },
         ],
+        business_rules: [],
       },
       {
         id: "src/services/user.ts",
@@ -296,6 +318,7 @@ export function buildDemoProjectMap(rootPath: string): ProjectMap {
             ],
           },
         ],
+        business_rules: [],
       },
       {
         id: "src/db/client.ts",
@@ -325,6 +348,7 @@ export function buildDemoProjectMap(rootPath: string): ProjectMap {
             references: [],
           },
         ],
+        business_rules: [],
       },
     ],
     file_edges: [
@@ -361,12 +385,24 @@ export function buildDemoProjectMap(rootPath: string): ProjectMap {
         is_call: true,
       },
     ],
+    business_rules: [
+      {
+        id: "src/services/user.test.ts::UserService::returns user profile when id exists@L5",
+        name: "returns user profile when id exists",
+        suite: ["UserService"],
+        file_id: "src/services/user.ts",
+        span: { start_line: 5, end_line: 14 },
+        framework: "vitest",
+        exercised_symbols: ["fetchUser", "query"],
+      },
+    ],
     external_deps: ["react"],
     diagnostics: [],
     metrics: {
       total_files: 3,
       total_symbols: 3,
       total_edges: 2,
+      total_business_rules: 1,
       cycles: [],
       entry_points: ["src/app.tsx"],
       orphan_files: [],

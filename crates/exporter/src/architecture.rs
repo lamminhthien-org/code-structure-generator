@@ -39,6 +39,7 @@ pub fn render_architecture_docs(map: &ProjectMap) -> String {
     let _ = writeln!(out, "| Languages | {} |", languages);
     let _ = writeln!(out, "| Files | {} |", map.metrics.total_files);
     let _ = writeln!(out, "| Symbols | {} |", map.metrics.total_symbols);
+    let _ = writeln!(out, "| Business Rules (Tests) | {} |", map.metrics.total_business_rules);
     let _ = writeln!(out, "| Dependency Edges | {} |", map.metrics.total_edges);
     let _ = writeln!(out, "| Symbol Reference Edges | {} |", map.symbol_edges.len());
     let _ = writeln!(out, "| Entry Points | {} |", map.metrics.entry_points.len());

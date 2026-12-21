@@ -5,6 +5,25 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::Language;
 
+const BUILD_SKIPPED_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    ".git",
+    "build",
+    ".test-fixtures",
+];
+
+const TEST_DIRS: &[&str] = &[
+    "__tests__",
+    "__mocks__",
+    "tests",
+    "test",
+    "e2e",
+    "cypress",
+    "playwright",
+];
+
 const SKIPPED_DIRS: &[&str] = &[
     "node_modules",
     "target",
@@ -149,6 +168,80 @@ pub fn discover_files(root: &Path) -> Result<Vec<DiscoveredFile>, String> {
     Ok(files)
 }
 
+/// Discover test files under `root` (files matching test naming conventions or located
+/// inside test directories such as `__tests__`, `tests`, `test`, `e2e`, `cypress`, `playwright`),
+/// while still respecting `.gitignore` and skipping build/dependency directories.
+pub fn discover_test_files(root: &Path) -> Result<Vec<DiscoveredFile>, String> {
+    let canonical_root = root
+        .canonicalize()
+        .map_err(|e| format!("Failed to canonicalize root path '{}': {e}", root.display()))?;
+
+    let mut builder = WalkBuilder::new(&canonical_root);
+    builder
+        .hidden(false)
+        .git_ignore(true)
+        .git_global(true)
+        .git_exclude(true)
+        .parents(true)
+        .filter_entry(|entry| {
+            if entry.depth() == 0 {
+                return true;
+            }
+            if entry.file_type().is_some_and(|ft| ft.is_dir()) {
+                if let Some(name) = entry.file_name().to_str() {
+                    if BUILD_SKIPPED_DIRS.contains(&name) {
+                        return false;
+                    }
+                }
+            }
+            true
+        });
+
+    let mut files = Vec::new();
+    for entry in builder.build() {
+        let entry = match entry {
+            Ok(e) => e,
+            Err(_) => continue,
+        };
+
+        if !entry.file_type().is_some_and(|ft| ft.is_file()) {
+            continue;
+        }
+
+        let abs_path = entry.path().to_path_buf();
+        let Some(language) = detect_language(&abs_path) else {
+            continue;
+        };
+
+        let rel = abs_path
+            .strip_prefix(&canonical_root)
+            .unwrap_or(&abs_path);
+        let in_test_dir = rel.components().any(|c| {
+            c.as_os_str()
+                .to_str()
+                .is_some_and(|name| TEST_DIRS.contains(&name))
+        });
+
+        if !is_test_file(&abs_path) && !in_test_dir {
+            continue;
+        }
+
+        let rel_path = normalize_rel_path(rel);
+        let size_bytes = entry.metadata().map(|m| m.len()).unwrap_or(0);
+
+        files.push(DiscoveredFile {
+            id: rel_path.clone(),
+            rel_path,
+            abs_path,
+            language,
+            size_bytes,
+        });
+    }
+
+    files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    Ok(files)
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -242,5 +335,20 @@ mod tests {
         let discovered = discover_files(root).unwrap();
         let rels: Vec<&str> = discovered.iter().map(|f| f.rel_path.as_str()).collect();
         assert_eq!(rels, vec!["src/lib.rs", "src/service.ts"]);
+
+        let discovered_tests = discover_test_files(root).unwrap();
+        let test_rels: Vec<&str> = discovered_tests.iter().map(|f| f.rel_path.as_str()).collect();
+        assert_eq!(
+            test_rels,
+            vec![
+                "e2e/app.e2e.ts",
+                "src/__tests__/helper.ts",
+                "src/lib_test.rs",
+                "src/service.spec.tsx",
+                "src/service.test.ts",
+                "src/tests.rs",
+                "tests/integration.rs",
+            ]
+        );
     }
 }
