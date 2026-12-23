@@ -10,6 +10,7 @@ const BUILD_SKIPPED_DIRS: &[&str] = &[
     "target",
     "dist",
     ".git",
+    ".github",
     "build",
     ".test-fixtures",
 ];
@@ -29,6 +30,7 @@ const SKIPPED_DIRS: &[&str] = &[
     "target",
     "dist",
     ".git",
+    ".github",
     "build",
     "__tests__",
     "__mocks__",
@@ -103,7 +105,7 @@ pub fn normalize_rel_path(path: &Path) -> String {
 }
 
 /// Discover all supported source files under `root`, respecting `.gitignore` and
-/// skipping common build/dependency directories (`node_modules`, `target`, `dist`, `.git`, `build`).
+/// skipping common build/dependency directories (`node_modules`, `target`, `dist`, `.git`, `.github`, `build`).
 pub fn discover_files(root: &Path) -> Result<Vec<DiscoveredFile>, String> {
     let canonical_root = root
         .canonicalize()
@@ -259,6 +261,7 @@ mod tests {
         fs::create_dir_all(root.join("target/debug")).unwrap();
         fs::create_dir_all(root.join("dist")).unwrap();
         fs::create_dir_all(root.join("build")).unwrap();
+        fs::create_dir_all(root.join(".github/workflows")).unwrap();
 
         fs::write(root.join("src/index.ts"), "export const a = 1;").unwrap();
         fs::write(root.join("src/App.tsx"), "export function App() {}").unwrap();
@@ -272,6 +275,7 @@ mod tests {
         fs::write(root.join("target/debug/main.rs"), "fn main() {}").unwrap();
         fs::write(root.join("dist/bundle.js"), "console.log(1);").unwrap();
         fs::write(root.join("build/out.ts"), "export {};").unwrap();
+        fs::write(root.join(".github/workflows/ci.js"), "console.log('ci');").unwrap();
 
         let discovered = discover_files(root).unwrap();
         let rels: Vec<&str> = discovered.iter().map(|f| f.rel_path.as_str()).collect();
@@ -321,6 +325,7 @@ mod tests {
         fs::create_dir_all(root.join("src/__tests__")).unwrap();
         fs::create_dir_all(root.join("tests")).unwrap();
         fs::create_dir_all(root.join("e2e")).unwrap();
+        fs::create_dir_all(root.join(".github/actions")).unwrap();
 
         fs::write(root.join("src/service.ts"), "export const run = () => {};").unwrap();
         fs::write(root.join("src/service.test.ts"), "test('ok', () => {});").unwrap();
@@ -331,6 +336,7 @@ mod tests {
         fs::write(root.join("src/__tests__/helper.ts"), "export {};").unwrap();
         fs::write(root.join("tests/integration.rs"), "#[test] fn it() {}").unwrap();
         fs::write(root.join("e2e/app.e2e.ts"), "export {};").unwrap();
+        fs::write(root.join(".github/actions/check.test.ts"), "test('ci', () => {});").unwrap();
 
         let discovered = discover_files(root).unwrap();
         let rels: Vec<&str> = discovered.iter().map(|f| f.rel_path.as_str()).collect();
