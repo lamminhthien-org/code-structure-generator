@@ -7,11 +7,14 @@ import {
   Crosshair,
   ExternalLink,
   Maximize2,
+  Pin,
   Search,
+  Sparkles,
   X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import AiDocModal from "./AiDocModal";
 import FileDependencyGraph from "./FileDependencyGraph";
 import type {
   Language,
@@ -253,14 +256,32 @@ export default function DependencyGraph({
   });
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [copiedMd, setCopiedMd] = useState(false);
+  const [pinnedSymbolIds, setPinnedSymbolIds] = useState<string[]>([]);
+  const [aiDocOpen, setAiDocOpen] = useState(false);
+  const [aiDocSymbolIds, setAiDocSymbolIds] = useState<string[]>([]);
 
-  // Reset focus when projectMap changes
+  // Reset focus & pins when projectMap changes
   useEffect(() => {
     const first = index.all[0]?.id ?? null;
     setFocusedId(first);
     setSelectedId(first);
     setHoveredId(null);
+    setPinnedSymbolIds([]);
+    setAiDocOpen(false);
+    setAiDocSymbolIds([]);
   }, [index]);
+
+  function togglePinSymbol(id: string) {
+    setPinnedSymbolIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  }
+
+  function openAiDocFor(ids: string[]) {
+    if (ids.length === 0) return;
+    setAiDocSymbolIds(ids);
+    setAiDocOpen(true);
+  }
 
   const filteredSymbols = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -733,6 +754,29 @@ export default function DependencyGraph({
             {copiedMd ? <Check size={13} /> : <Copy size={13} />}
             {copiedMd ? "Copied MD" : "Copy MD"}
           </button>
+          <button
+            className="btn btn-sm btn-accent"
+            onClick={() =>
+              openAiDocFor(
+                pinnedSymbolIds.length > 0
+                  ? pinnedSymbolIds
+                  : focusedId
+                    ? [focusedId]
+                    : []
+              )
+            }
+            disabled={pinnedSymbolIds.length === 0 && !focusedId}
+            title={
+              pinnedSymbolIds.length > 0
+                ? `Generate AI document for ${pinnedSymbolIds.length} pinned symbol(s)`
+                : "Generate AI document for the focused symbol"
+            }
+          >
+            <Sparkles size={13} />
+            {pinnedSymbolIds.length > 0
+              ? `Generate AI Doc (${pinnedSymbolIds.length})`
+              : "Generate AI Doc"}
+          </button>
         </div>
       </div>
 
@@ -792,6 +836,42 @@ export default function DependencyGraph({
             </label>
           </div>
 
+          {pinnedSymbolIds.length > 0 && (
+            <div className="pinned-bar">
+              <div className="pinned-bar-header">
+                <span className="pinned-bar-title">
+                  Pinned for AI Doc ({pinnedSymbolIds.length})
+                </span>
+                <button
+                  className="link-btn"
+                  style={{ fontSize: 11, fontFamily: "var(--font-sans)" }}
+                  onClick={() => setPinnedSymbolIds([])}
+                >
+                  Clear
+                </button>
+              </div>
+              <div className="pinned-chips">
+                {pinnedSymbolIds.map((id) => {
+                  const sym = index.byId.get(id);
+                  const label = sym?.name ?? id.split(":").pop() ?? id;
+                  return (
+                    <span key={id} className="pinned-chip" title={sym?.filePath ?? id}>
+                      <span className="pinned-chip-name">{label}</span>
+                      <button
+                        className="pinned-chip-remove"
+                        onClick={() => togglePinSymbol(id)}
+                        title={`Remove ${label}`}
+                        aria-label={`Remove ${label}`}
+                      >
+                        <X size={10} />
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="symbol-picker-list">
             {filteredSymbols.length === 0 ? (
               <div className="symbol-picker-empty">
@@ -801,14 +881,34 @@ export default function DependencyGraph({
               <>
                 {filteredSymbols.slice(0, MAX_LIST_ITEMS).map((sym) => {
                   const isFocused = sym.id === focusedId;
+                  const isPinned = pinnedSymbolIds.includes(sym.id);
                   return (
-                    <button
+                    <div
                       key={sym.id}
-                      className={`symbol-picker-item ${isFocused ? "active" : ""}`}
+                      role="button"
+                      tabIndex={0}
+                      className={`symbol-picker-item ${isFocused ? "active" : ""} ${
+                        isPinned ? "pinned" : ""
+                      }`}
                       onClick={() => handleFocusSymbol(sym.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          handleFocusSymbol(sym.id);
+                        }
+                      }}
                       title={`${sym.filePath}:${sym.startLine}`}
                     >
                       <div className="symbol-picker-row">
+                        <input
+                          type="checkbox"
+                          className="symbol-picker-checkbox"
+                          checked={isPinned}
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={() => togglePinSymbol(sym.id)}
+                          title={isPinned ? "Unpin from AI Doc" : "Pin for AI Doc"}
+                          aria-label={`Select ${sym.name} for AI Document`}
+                        />
                         <span
                           className="symbol-kind-badge"
                           style={{
@@ -828,7 +928,7 @@ export default function DependencyGraph({
                           <span title="Uses">→{sym.outgoingCount}</span>
                         </span>
                       </div>
-                    </button>
+                    </div>
                   );
                 })}
                 {filteredSymbols.length > MAX_LIST_ITEMS && (
@@ -1179,6 +1279,29 @@ export default function DependencyGraph({
               )}
 
               <div style={{ display: "flex", gap: 6, marginTop: 10 }}>
+                <button
+                  className={`btn btn-sm ${
+                    pinnedSymbolIds.includes(selectedSymbol.id) ? "btn-accent" : ""
+                  }`}
+                  style={{ flex: 1 }}
+                  onClick={() => togglePinSymbol(selectedSymbol.id)}
+                >
+                  <Pin size={12} />
+                  {pinnedSymbolIds.includes(selectedSymbol.id)
+                    ? "Pinned"
+                    : "Pin for AI Doc"}
+                </button>
+                <button
+                  className="btn btn-sm btn-accent"
+                  style={{ flex: 1 }}
+                  onClick={() => openAiDocFor([selectedSymbol.id])}
+                >
+                  <Sparkles size={12} />
+                  AI Doc
+                </button>
+              </div>
+
+              <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
                 {selectedSymbol.id !== focusedId && (
                   <button
                     className="btn btn-sm btn-primary"
@@ -1202,6 +1325,13 @@ export default function DependencyGraph({
           )}
         </div>
       </div>
+
+      <AiDocModal
+        isOpen={aiDocOpen}
+        onClose={() => setAiDocOpen(false)}
+        projectMap={projectMap}
+        symbolIds={aiDocSymbolIds}
+      />
     </div>
   );
 }

@@ -1,3 +1,19 @@
+# Release v0.5.0
+
+## What's New
+- **AI Function Context Document Generator (`Generate AI Doc`)**:
+  - Added a dedicated symbol-level AI documentation exporter (`render_symbol_ai_doc` / `export_symbol_ai_doc`) that generates structured Markdown context for one or more symbols across TypeScript/JavaScript and Rust codebases.
+  - Automatically extracts relevant file paths, Mermaid `flowchart LR` call & reference flows, doc comments, full signatures with parameter/return tables, callers/callees, linked business rules, referenced data structures (including nested types), and detected environment variables or config constants.
+  - Supports optional multi-hop expansion (`include_related_symbols`, `max_hops` 1–2) with automatic symbol deduplication.
+- **Symbol Pinning & AI Doc Modal in Desktop UI**:
+  - Added multi-symbol pinning (`Pin` button and pinned symbols bar) in the **Dependency Graph** view so you can combine multiple symbols into a single AI context document.
+  - Added **Generate AI Doc** modal (`AiDocModal`) with **Preview** / **Raw MD** toggle, related-symbol hop controls, **Copy MD**, and **Export `.md`** backed by Tauri commands (`generate_symbol_ai_doc`, `export_symbol_ai_doc_cmd`).
+- **Homebrew Tap Publishing & Updated Demo Screenshots**:
+  - Added automated Homebrew tap formula/cask generation (`scripts/generate-homebrew.mjs`) and GitHub Actions publishing workflow (`.github/workflows/homebrew.yml`).
+  - Updated README demo screenshots using the public `vercel/commerce` Next.js repository.
+
+---
+
 # Release v0.4.0
 
 ## What's New

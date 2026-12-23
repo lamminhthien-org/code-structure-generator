@@ -168,3 +168,8 @@ export interface SkillInstallResult {
   installed_paths: string[];
   is_installed: boolean;
 }
+
+export interface SymbolAiDocOptions {
+  include_related_symbols?: boolean;
+  max_hops?: number;
+}

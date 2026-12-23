@@ -6,6 +6,8 @@ import type {
   KnowledgePackManifest,
   ProjectMap,
   SkillInstallResult,
+  SymbolAiDocOptions,
+  SymbolNode,
 } from "./types";
 
 declare global {
@@ -184,6 +186,162 @@ export async function getAiSkillStatus(): Promise<SkillInstallResult> {
     };
   }
   return invoke<SkillInstallResult>("get_ai_skill_status_cmd");
+}
+
+export async function generateSymbolAiDoc(
+  map: ProjectMap,
+  symbolIds: string[],
+  options?: SymbolAiDocOptions
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    return buildDemoSymbolAiDoc(map, symbolIds, options);
+  }
+  return invoke<string>("generate_symbol_ai_doc", { map, symbolIds, options });
+}
+
+export async function exportSymbolAiDoc(
+  map: ProjectMap,
+  symbolIds: string[],
+  outPath: string,
+  options?: SymbolAiDocOptions
+): Promise<void> {
+  if (!isTauriRuntime()) {
+    throw new Error("Exporting to disk requires the Tauri desktop runtime.");
+  }
+  return invoke<void>("export_symbol_ai_doc_cmd", {
+    map,
+    symbolIds,
+    options,
+    outPath,
+  });
+}
+
+function buildDemoSymbolAiDoc(
+  map: ProjectMap,
+  symbolIds: string[],
+  options?: SymbolAiDocOptions
+): string {
+  const includeRelated = Boolean(options?.include_related_symbols);
+  const maxHops = Math.max(1, Math.min(2, options?.max_hops ?? 1));
+
+  const symById = new Map<string, { fileId: string; filePath: string; sym: SymbolNode }>();
+  for (const file of map.files) {
+    for (const sym of file.symbols) {
+      symById.set(sym.id, { fileId: file.id, filePath: file.rel_path, sym });
+    }
+  }
+
+  const targetIds = new Set<string>(symbolIds.filter((id) => symById.has(id)));
+  const includedIds = new Set<string>(targetIds);
+
+  if (includeRelated) {
+    let frontier = Array.from(targetIds);
+    for (let hop = 0; hop < maxHops; hop++) {
+      const next: string[] = [];
+      for (const id of frontier) {
+        for (const edge of map.symbol_edges) {
+          if (edge.from_symbol_id === id && symById.has(edge.to_symbol_id) && !includedIds.has(edge.to_symbol_id)) {
+            includedIds.add(edge.to_symbol_id);
+            next.push(edge.to_symbol_id);
+          }
+          if (edge.to_symbol_id === id && symById.has(edge.from_symbol_id) && !includedIds.has(edge.from_symbol_id)) {
+            includedIds.add(edge.from_symbol_id);
+            next.push(edge.from_symbol_id);
+          }
+        }
+      }
+      frontier = next;
+    }
+  }
+
+  const includedEntries = Array.from(includedIds)
+    .map((id) => symById.get(id)!)
+    .filter(Boolean);
+
+  if (includedEntries.length === 0) {
+    return "# AI Function Document (Demo Preview)\n\nNo matching symbols found in the current project map.";
+  }
+
+  const targetNames = Array.from(targetIds)
+    .map((id) => symById.get(id)?.sym.name)
+    .filter(Boolean)
+    .join(", ");
+
+  const relevantFiles = Array.from(new Set(includedEntries.map((e) => e.filePath))).sort();
+  const dataStructures = includedEntries.filter((e) =>
+    ["Struct", "Interface", "TypeAlias", "Enum", "Class", "Trait"].includes(e.sym.kind)
+  );
+  const configs = includedEntries.filter((e) =>
+    ["Const", "Variable"].includes(e.sym.kind)
+  );
+
+  const lines: string[] = [
+    `# AI Function Document: ${targetNames || "Selected Symbols"}`,
+    "",
+    `> Generated in **browser demo preview** mode${
+      includeRelated ? ` (including connected symbols, ${maxHops} hop${maxHops > 1 ? "s" : ""})` : ""
+    }. Launch the Tauri desktop app for full AST-backed analysis.`,
+    "",
+    "## Relevant File Paths",
+    "",
+    ...relevantFiles.map((f) => `- \`${f}\``),
+    "",
+    "## Function Specifications",
+    "",
+  ];
+
+  for (const entry of includedEntries) {
+    const { sym, filePath } = entry;
+    const isTarget = targetIds.has(sym.id);
+    const callers = map.symbol_edges
+      .filter((e) => e.to_symbol_id === sym.id)
+      .map((e) => symById.get(e.from_symbol_id))
+      .filter(Boolean);
+    const callees = map.symbol_edges
+      .filter((e) => e.from_symbol_id === sym.id)
+      .map((e) => symById.get(e.to_symbol_id))
+      .filter(Boolean);
+
+    lines.push(`### \`${sym.name}\`${isTarget ? " (target)" : " (related)"}`);
+    lines.push(`- **Kind:** ${sym.kind} · **Visibility:** ${sym.visibility}`);
+    lines.push(`- **Location:** \`${filePath}:${sym.span.start_line}-${sym.span.end_line}\``);
+    if (sym.signature) {
+      lines.push(`- **Signature:** \`${sym.signature.replace(/`/g, "'")}\``);
+    }
+    lines.push(
+      callers.length > 0
+        ? `- **Callers (${callers.length}):** ${callers.map((c) => `\`${c!.sym.name}\` (\`${c!.filePath}\`)`).join(", ")}`
+        : "- **Callers:** None recorded"
+    );
+    lines.push(
+      callees.length > 0
+        ? `- **Callees (${callees.length}):** ${callees.map((c) => `\`${c!.sym.name}\` (\`${c!.filePath}\`)`).join(", ")}`
+        : "- **Callees:** None recorded"
+    );
+    lines.push("");
+  }
+
+  lines.push("## Referenced Data Structures", "");
+  if (dataStructures.length > 0) {
+    for (const ds of dataStructures) {
+      lines.push(`- \`${ds.sym.name}\` (${ds.sym.kind}) — \`${ds.filePath}:${ds.sym.span.start_line}\``);
+    }
+  } else {
+    lines.push("- None directly referenced in demo snapshot.");
+  }
+  lines.push("");
+
+  lines.push("## Configurations", "");
+  if (configs.length > 0) {
+    for (const cfg of configs) {
+      lines.push(`- \`${cfg.sym.name}\` (${cfg.sym.kind}) — \`${cfg.filePath}:${cfg.sym.span.start_line}\``);
+    }
+  } else {
+    lines.push("- No constant or variable configuration symbols directly referenced.");
+  }
+  lines.push("");
+
+  return lines.join("\n");
 }
 
 function computeDemoImpact(

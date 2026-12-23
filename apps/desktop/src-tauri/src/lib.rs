@@ -8,9 +8,10 @@ use csg_core::{
 };
 use csg_exporter::{
     export_architecture_docs, export_business_rules_docs, export_knowledge_pack,
-    export_project_analysis, get_ai_skill_status, install_ai_skill, render_architecture_docs,
-    render_business_rules_docs, render_focused_context, render_knowledge_index,
-    AnalysisExportResult, KnowledgePackManifest, SkillInstallResult,
+    export_project_analysis, export_symbol_ai_doc, get_ai_skill_status, install_ai_skill,
+    render_architecture_docs, render_business_rules_docs, render_focused_context,
+    render_knowledge_index, render_symbol_ai_doc, AnalysisExportResult, KnowledgePackManifest,
+    SkillInstallResult, SymbolAiDocOptions,
 };
 use rayon::prelude::*;
 
@@ -141,6 +142,25 @@ fn get_ai_skill_status_cmd() -> Result<SkillInstallResult, String> {
     get_ai_skill_status()
 }
 
+#[tauri::command]
+fn generate_symbol_ai_doc(
+    map: ProjectMap,
+    symbol_ids: Vec<String>,
+    options: Option<SymbolAiDocOptions>,
+) -> Result<String, String> {
+    render_symbol_ai_doc(&map, &symbol_ids, options)
+}
+
+#[tauri::command]
+fn export_symbol_ai_doc_cmd(
+    map: ProjectMap,
+    symbol_ids: Vec<String>,
+    options: Option<SymbolAiDocOptions>,
+    out_path: String,
+) -> Result<(), String> {
+    export_symbol_ai_doc(&map, &symbol_ids, options, &PathBuf::from(out_path))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -158,6 +178,8 @@ pub fn run() {
             save_project_analysis_cmd,
             install_ai_skill_cmd,
             get_ai_skill_status_cmd,
+            generate_symbol_ai_doc,
+            export_symbol_ai_doc_cmd,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
