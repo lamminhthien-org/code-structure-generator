@@ -1,0 +1,152 @@
+name: Publish Homebrew Tap
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish (e.g. v0.4.0). Defaults to latest release."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  update-homebrew-tap:
+    if: github.event_name == 'workflow_dispatch' || github.event.release.prerelease == false
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Resolve release tag and version
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          elif [ -n "${{ inputs.tag }}" ]; then
+            TAG="${{ inputs.tag }}"
+          else
+            TAG=$(gh release view --repo "${{ github.repository }}" --json tagName -q .tagName)
+          fi
+
+          if [ -z "$TAG" ]; then
+            echo "Could not resolve release tag."
+            exit 1
+          fi
+
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Resolved tag=${TAG}, version=${VERSION}"
+
+      - name: Download release assets and compute SHA256
+        id: checksums
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.release.outputs.tag }}"
+          TMP_DIR="release-downloads"
+          mkdir -p "$TMP_DIR"
+
+          gh release download "$TAG" \
+            --repo "${{ github.repository }}" \
+            --dir "$TMP_DIR" \
+            --pattern "Code-Structure-Generator_*_macos_arm64.dmg" \
+            --pattern "Code-Structure-Generator_*_macos_amd64.dmg" \
+            --pattern "Code-Structure-Generator_*_linux_amd64.AppImage" \
+            --pattern "Code-Structure-Generator_*_linux_arm64.AppImage" \
+            --pattern "csg_*_macos_arm64.tar.gz" \
+            --pattern "csg_*_macos_amd64.tar.gz" \
+            --pattern "csg_*_linux_amd64.tar.gz" \
+            --pattern "csg_*_linux_arm64.tar.gz"
+
+          find_asset() {
+            local pattern="$1"
+            local match
+            match=$(find "$TMP_DIR" -maxdepth 1 -type f -name "$pattern" | head -n 1)
+            if [ -z "$match" ]; then
+              echo "Missing expected release asset matching: $pattern" >&2
+              exit 1
+            fi
+            basename "$match"
+          }
+
+          MACOS_ARM64=$(find_asset "Code-Structure-Generator_*_macos_arm64.dmg")
+          MACOS_AMD64=$(find_asset "Code-Structure-Generator_*_macos_amd64.dmg")
+          LINUX_AMD64=$(find_asset "Code-Structure-Generator_*_linux_amd64.AppImage")
+          LINUX_ARM64=$(find_asset "Code-Structure-Generator_*_linux_arm64.AppImage")
+
+          CLI_MACOS_ARM64=$(find_asset "csg_*_macos_arm64.tar.gz")
+          CLI_MACOS_AMD64=$(find_asset "csg_*_macos_amd64.tar.gz")
+          CLI_LINUX_AMD64=$(find_asset "csg_*_linux_amd64.tar.gz")
+          CLI_LINUX_ARM64=$(find_asset "csg_*_linux_arm64.tar.gz")
+
+          ASSET_VERSION="${MACOS_ARM64#Code-Structure-Generator_}"
+          ASSET_VERSION="${ASSET_VERSION%_macos_arm64.dmg}"
+
+          CLI_ASSET_VERSION="${CLI_MACOS_ARM64#csg_}"
+          CLI_ASSET_VERSION="${CLI_ASSET_VERSION%_macos_arm64.tar.gz}"
+
+          sha_of() {
+            sha256sum "$TMP_DIR/$1" | awk '{print $1}'
+          }
+
+          echo "asset_version=${ASSET_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "cli_asset_version=${CLI_ASSET_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "macos_arm64=$(sha_of "$MACOS_ARM64")" >> "$GITHUB_OUTPUT"
+          echo "macos_amd64=$(sha_of "$MACOS_AMD64")" >> "$GITHUB_OUTPUT"
+          echo "linux_amd64=$(sha_of "$LINUX_AMD64")" >> "$GITHUB_OUTPUT"
+          echo "linux_arm64=$(sha_of "$LINUX_ARM64")" >> "$GITHUB_OUTPUT"
+          echo "cli_macos_arm64=$(sha_of "$CLI_MACOS_ARM64")" >> "$GITHUB_OUTPUT"
+          echo "cli_macos_amd64=$(sha_of "$CLI_MACOS_AMD64")" >> "$GITHUB_OUTPUT"
+          echo "cli_linux_amd64=$(sha_of "$CLI_LINUX_AMD64")" >> "$GITHUB_OUTPUT"
+          echo "cli_linux_arm64=$(sha_of "$CLI_LINUX_ARM64")" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout Homebrew tap repository
+        uses: actions/checkout@v4
+        with:
+          repository: lamminhthien-org/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: homebrew-tap
+
+      - name: Generate Cask and Formulas
+        run: |
+          node scripts/generate-homebrew.mjs \
+            --version "${{ steps.release.outputs.version }}" \
+            --asset-version "${{ steps.checksums.outputs.asset_version }}" \
+            --cli-asset-version "${{ steps.checksums.outputs.cli_asset_version }}" \
+            --tag "${{ steps.release.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --out-dir "homebrew-tap" \
+            --macos-arm64-sha256 "${{ steps.checksums.outputs.macos_arm64 }}" \
+            --macos-amd64-sha256 "${{ steps.checksums.outputs.macos_amd64 }}" \
+            --linux-amd64-sha256 "${{ steps.checksums.outputs.linux_amd64 }}" \
+            --linux-arm64-sha256 "${{ steps.checksums.outputs.linux_arm64 }}" \
+            --cli-macos-arm64-sha256 "${{ steps.checksums.outputs.cli_macos_arm64 }}" \
+            --cli-macos-amd64-sha256 "${{ steps.checksums.outputs.cli_macos_amd64 }}" \
+            --cli-linux-amd64-sha256 "${{ steps.checksums.outputs.cli_linux_amd64 }}" \
+            --cli-linux-arm64-sha256 "${{ steps.checksums.outputs.cli_linux_arm64 }}"
+
+      - name: Commit and push to Homebrew tap
+        working-directory: homebrew-tap
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/code-structure-generator.rb Formula/code-structure-generator.rb Formula/csg.rb
+          if git diff --cached --quiet; then
+            echo "No changes to Homebrew tap."
+            exit 0
+          fi
+          git commit -m "code-structure-generator ${{ steps.release.outputs.version }}"
+          git push origin HEAD:main
