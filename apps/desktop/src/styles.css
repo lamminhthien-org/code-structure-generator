@@ -1469,3 +1469,278 @@ body,
   animation: ai-doc-spin 0.9s linear infinite;
   color: var(--accent);
 }
+
+
+/* VS Code-style File Tree */
+.tree-list {
+  padding: 4px 0;
+}
+
+.tree-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding-right: 10px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  font-size: 12.5px;
+  line-height: 1;
+  user-select: none;
+}
+
+.tree-row:hover {
+  background: var(--bg-hover);
+}
+
+.tree-file.active {
+  background: var(--accent-bg);
+  color: #ffffff;
+}
+
+.tree-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.tree-folder-icon {
+  color: #8b949e;
+  flex-shrink: 0;
+}
+
+.tree-folder-icon.open {
+  color: #58a6ff;
+}
+
+.tree-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-count {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  flex-shrink: 0;
+}
+
+.tree-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tree-icon-btn:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.tree-clear-btn {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.tree-clear-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+/* Focused File Reference Explorer (Second Column in Dependency Graph) */
+.focus-file-banner {
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-root);
+  border: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+
+.focus-file-banner-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.focus-file-banner-name {
+  font-weight: 600;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.focus-file-banner-path {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ref-section {
+  margin-bottom: 10px;
+}
+
+.ref-section-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.ref-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ref-section-actions {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.ref-mini-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  cursor: pointer;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.ref-mini-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.ref-empty {
+  padding: 6px 8px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.ref-file-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  transition: background 0.12s;
+}
+
+.ref-file-row:hover {
+  background: var(--bg-hover);
+}
+
+.ref-file-row.active {
+  background: var(--accent-bg);
+  border-color: rgba(88, 166, 255, 0.35);
+}
+
+.ref-file-row.unchecked {
+  opacity: 0.5;
+}
+
+.ref-checkbox {
+  margin-top: 3px;
+  accent-color: var(--accent);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ref-file-btn {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  padding: 0;
+  cursor: pointer;
+}
+
+.ref-imported-names {
+  margin-top: 2px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--accent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ref-focus-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 3px;
+  border-radius: 4px;
+  flex-shrink: 0;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+
+.ref-file-row:hover .ref-focus-btn,
+.ref-file-row.active .ref-focus-btn {
+  opacity: 1;
+}
+
+.ref-focus-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--accent);
+}
+
+.ref-external-row {
+  padding: 4px 8px;
+  border-radius: 5px;
+}
+
+.ref-external-row:hover {
+  background: var(--bg-hover);
+}
+
+.ref-line-tag {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}

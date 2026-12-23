@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FileCode2,
   Maximize2,
+  Package,
   Search,
   X,
   ZoomIn,
@@ -17,6 +18,8 @@ import type { FileNode, Language, ProjectMap } from "../types";
 
 interface FileDependencyGraphProps {
   projectMap: ProjectMap;
+  selectedFileId: string | null;
+  onSelectFile: (fileId: string) => void;
   onInspectFile: (fileId: string) => void;
   modeToggle: React.ReactNode;
 }
@@ -79,6 +82,8 @@ function basename(path: string): string {
 
 export default function FileDependencyGraph({
   projectMap,
+  selectedFileId,
+  onSelectFile,
   onInspectFile,
   modeToggle,
 }: FileDependencyGraphProps) {
@@ -166,28 +171,98 @@ export default function FileDependencyGraph({
   }, [projectMap]);
 
   const [focusedId, setFocusedId] = useState<string | null>(
-    () => index.all[0]?.file.id ?? null
+    () => selectedFileId ?? index.all[0]?.file.id ?? null
   );
   const [selectedId, setSelectedId] = useState<string | null>(
-    () => index.all[0]?.file.id ?? null
+    () => selectedFileId ?? index.all[0]?.file.id ?? null
   );
   const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [hiddenFileIds, setHiddenFileIds] = useState<Set<string>>(() => new Set());
   const [copiedMd, setCopiedMd] = useState(false);
 
   useEffect(() => {
-    const first = index.all[0]?.file.id ?? null;
-    setFocusedId(first);
-    setSelectedId(first);
+    const target =
+      selectedFileId && index.byId.has(selectedFileId)
+        ? selectedFileId
+        : index.all[0]?.file.id ?? null;
+    setFocusedId(target);
+    setSelectedId(target);
     setHoveredId(null);
-  }, [index]);
+    setHiddenFileIds(new Set());
+  }, [index, selectedFileId]);
 
-  const filteredFiles = useMemo(() => {
+  const focusedItem = focusedId ? index.byId.get(focusedId) ?? null : null;
+
+  const focusedImports = useMemo(() => {
+    if (!focusedId) return [];
+    const edges = index.outgoing.get(focusedId) ?? [];
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return index.all;
-    return index.all.filter((item) =>
-      item.file.rel_path.toLowerCase().includes(q)
-    );
-  }, [index.all, searchQuery]);
+    return edges
+      .map((edge) => ({ edge, item: index.byId.get(edge.toId) }))
+      .filter((entry): entry is { edge: AggregatedFileEdge; item: IndexedFile } => {
+        if (!entry.item) return false;
+        if (!q) return true;
+        return (
+          entry.item.file.rel_path.toLowerCase().includes(q) ||
+          entry.edge.importedNames.some((n) => n.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => a.item.file.rel_path.localeCompare(b.item.file.rel_path));
+  }, [focusedId, index, searchQuery]);
+
+  const focusedDependents = useMemo(() => {
+    if (!focusedId) return [];
+    const edges = index.incoming.get(focusedId) ?? [];
+    const q = searchQuery.trim().toLowerCase();
+    return edges
+      .map((edge) => ({ edge, item: index.byId.get(edge.fromId) }))
+      .filter((entry): entry is { edge: AggregatedFileEdge; item: IndexedFile } => {
+        if (!entry.item) return false;
+        if (!q) return true;
+        return (
+          entry.item.file.rel_path.toLowerCase().includes(q) ||
+          entry.edge.importedNames.some((n) => n.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => a.item.file.rel_path.localeCompare(b.item.file.rel_path));
+  }, [focusedId, index, searchQuery]);
+
+  const focusedExternalImports = useMemo(() => {
+    if (!focusedItem) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return focusedItem.file.imports.filter((imp) => {
+      if (imp.resolved_file_id) return false;
+      if (!q) return true;
+      const pkg = (imp.external_package ?? imp.raw_specifier).toLowerCase();
+      return (
+        pkg.includes(q) ||
+        imp.imported_names.some((n) => n.toLowerCase().includes(q))
+      );
+    });
+  }, [focusedItem, searchQuery]);
+
+  function toggleFileVisibility(fileId: string) {
+    setHiddenFileIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fileId)) {
+        next.delete(fileId);
+      } else {
+        next.add(fileId);
+      }
+      return next;
+    });
+  }
+
+  function setSectionVisibility(fileIds: string[], visible: boolean) {
+    setHiddenFileIds((prev) => {
+      const next = new Set(prev);
+      for (const id of fileIds) {
+        if (visible) next.delete(id);
+        else next.add(id);
+      }
+      return next;
+    });
+  }
 
   const subgraph = useMemo(() => {
     const empty = {
@@ -215,7 +290,9 @@ export default function FileDependencyGraph({
         const candidates = new Set<string>();
         for (const id of frontier) {
           for (const e of index.incoming.get(id) ?? []) {
-            if (!colMap.has(e.fromId)) candidates.add(e.fromId);
+            if (!colMap.has(e.fromId) && !hiddenFileIds.has(e.fromId)) {
+              candidates.add(e.fromId);
+            }
           }
         }
         const sorted = Array.from(candidates).sort();
@@ -239,7 +316,9 @@ export default function FileDependencyGraph({
         const candidates = new Set<string>();
         for (const id of frontier) {
           for (const e of index.outgoing.get(id) ?? []) {
-            if (!colMap.has(e.toId)) candidates.add(e.toId);
+            if (!colMap.has(e.toId) && !hiddenFileIds.has(e.toId)) {
+              candidates.add(e.toId);
+            }
           }
         }
         const sorted = Array.from(candidates).sort();
@@ -322,7 +401,7 @@ export default function FileDependencyGraph({
     const totalHeight = Math.max(300, padY * 2 + maxColHeight);
 
     return { nodes, nodeById, edges, totalWidth, totalHeight, truncatedCount };
-  }, [focusedId, direction, maxHops, index]);
+  }, [focusedId, direction, maxHops, index, hiddenFileIds]);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [transform, setTransform] = useState({ x: 36, y: 36, scale: 1 });
@@ -352,6 +431,8 @@ export default function FileDependencyGraph({
     setFocusedId(id);
     setSelectedId(id);
     setHoveredId(null);
+    setHiddenFileIds(new Set());
+    onSelectFile(id);
   }
 
   function buildMarkdownNote(): string {
@@ -597,6 +678,18 @@ export default function FileDependencyGraph({
       <div className="symbol-graph-body">
         <aside className="symbol-picker">
           <div className="symbol-picker-header">
+            {focusedItem && (
+              <div className="focus-file-banner" title={focusedItem.file.rel_path}>
+                <div className="focus-file-banner-top">
+                  <FileCode2
+                    size={13}
+                    style={{ color: langColor(focusedItem.file.language), flexShrink: 0 }}
+                  />
+                  <span className="focus-file-banner-name">{focusedItem.fileName}</span>
+                </div>
+                <div className="focus-file-banner-path">{focusedItem.file.rel_path}</div>
+              </div>
+            )}
             <div style={{ position: "relative" }}>
               <Search
                 size={13}
@@ -614,38 +707,247 @@ export default function FileDependencyGraph({
                 style={{ paddingLeft: 26, height: 28, fontSize: 12, width: "100%" }}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search file path..."
+                placeholder="Filter imports & references..."
               />
             </div>
           </div>
 
           <div className="symbol-picker-list">
-            {filteredFiles.slice(0, MAX_LIST_ITEMS).map((item) => {
-              const isFocused = item.file.id === focusedId;
-              return (
-                <button
-                  key={item.file.id}
-                  className={`symbol-picker-item ${isFocused ? "active" : ""}`}
-                  onClick={() => handleFocusFile(item.file.id)}
-                  title={item.file.rel_path}
-                >
-                  <div className="symbol-picker-row">
-                    <FileCode2
-                      size={12}
-                      style={{ color: langColor(item.file.language), flexShrink: 0 }}
-                    />
-                    <span className="symbol-picker-name">{item.fileName}</span>
-                  </div>
-                  <div className="symbol-picker-meta">
-                    <span className="symbol-picker-file">{item.file.rel_path}</span>
-                    <span className="symbol-picker-counts">
-                      <span>←{item.incomingCount}</span>
-                      <span>→{item.outgoingCount}</span>
+            {!focusedItem ? (
+              <div className="empty-state" style={{ padding: "20px 10px" }}>
+                Select a file from the left tree to explore its references.
+              </div>
+            ) : (
+              <>
+                {/* Imports / Dependencies (Outgoing) */}
+                <div className="ref-section">
+                  <div className="ref-section-header">
+                    <span className="ref-section-title">
+                      <ArrowRight size={12} style={{ color: "#58a6ff" }} />
+                      Imports ({focusedImports.length})
                     </span>
+                    {focusedImports.length > 0 && (
+                      <div className="ref-section-actions">
+                        <button
+                          className="ref-mini-btn"
+                          onClick={() =>
+                            setSectionVisibility(
+                              focusedImports.map((e) => e.item.file.id),
+                              true
+                            )
+                          }
+                        >
+                          All
+                        </button>
+                        <button
+                          className="ref-mini-btn"
+                          onClick={() =>
+                            setSectionVisibility(
+                              focusedImports.map((e) => e.item.file.id),
+                              false
+                            )
+                          }
+                        >
+                          None
+                        </button>
+                      </div>
+                    )}
                   </div>
-                </button>
-              );
-            })}
+                  {focusedImports.length === 0 ? (
+                    <div className="ref-empty">No internal file imports</div>
+                  ) : (
+                    focusedImports.slice(0, MAX_LIST_ITEMS).map(({ edge, item }) => {
+                      const isChecked = !hiddenFileIds.has(item.file.id);
+                      const isSelected = selectedId === item.file.id;
+                      return (
+                        <div
+                          key={`out:${item.file.id}`}
+                          className={`ref-file-row ${isSelected ? "active" : ""} ${
+                            !isChecked ? "unchecked" : ""
+                          }`}
+                          onMouseEnter={() => setHoveredId(item.file.id)}
+                          onMouseLeave={() => setHoveredId(null)}
+                        >
+                          <input
+                            type="checkbox"
+                            className="ref-checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleFileVisibility(item.file.id)}
+                            title={isChecked ? "Hide from graph" : "Show in graph"}
+                          />
+                          <button
+                            className="ref-file-btn"
+                            onClick={() => setSelectedId(item.file.id)}
+                            onDoubleClick={() => handleFocusFile(item.file.id)}
+                            title={item.file.rel_path}
+                          >
+                            <div className="symbol-picker-row">
+                              <FileCode2
+                                size={12}
+                                style={{
+                                  color: langColor(item.file.language),
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <span className="symbol-picker-name">{item.fileName}</span>
+                            </div>
+                            <div className="symbol-picker-file">{item.file.rel_path}</div>
+                            {edge.importedNames.length > 0 && (
+                              <div className="ref-imported-names">
+                                {edge.importedNames.slice(0, 4).join(", ")}
+                                {edge.importedNames.length > 4
+                                  ? ` +${edge.importedNames.length - 4}`
+                                  : ""}
+                              </div>
+                            )}
+                          </button>
+                          <button
+                            className="ref-focus-btn"
+                            onClick={() => handleFocusFile(item.file.id)}
+                            title="Focus this file"
+                          >
+                            <Crosshair size={12} />
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Imported By / Dependents (Incoming) */}
+                <div className="ref-section">
+                  <div className="ref-section-header">
+                    <span className="ref-section-title">
+                      <ArrowLeft size={12} style={{ color: "#3fb950" }} />
+                      Referenced By ({focusedDependents.length})
+                    </span>
+                    {focusedDependents.length > 0 && (
+                      <div className="ref-section-actions">
+                        <button
+                          className="ref-mini-btn"
+                          onClick={() =>
+                            setSectionVisibility(
+                              focusedDependents.map((e) => e.item.file.id),
+                              true
+                            )
+                          }
+                        >
+                          All
+                        </button>
+                        <button
+                          className="ref-mini-btn"
+                          onClick={() =>
+                            setSectionVisibility(
+                              focusedDependents.map((e) => e.item.file.id),
+                              false
+                            )
+                          }
+                        >
+                          None
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  {focusedDependents.length === 0 ? (
+                    <div className="ref-empty">No files import this file</div>
+                  ) : (
+                    focusedDependents.slice(0, MAX_LIST_ITEMS).map(({ edge, item }) => {
+                      const isChecked = !hiddenFileIds.has(item.file.id);
+                      const isSelected = selectedId === item.file.id;
+                      return (
+                        <div
+                          key={`in:${item.file.id}`}
+                          className={`ref-file-row ${isSelected ? "active" : ""} ${
+                            !isChecked ? "unchecked" : ""
+                          }`}
+                          onMouseEnter={() => setHoveredId(item.file.id)}
+                          onMouseLeave={() => setHoveredId(null)}
+                        >
+                          <input
+                            type="checkbox"
+                            className="ref-checkbox"
+                            checked={isChecked}
+                            onChange={() => toggleFileVisibility(item.file.id)}
+                            title={isChecked ? "Hide from graph" : "Show in graph"}
+                          />
+                          <button
+                            className="ref-file-btn"
+                            onClick={() => setSelectedId(item.file.id)}
+                            onDoubleClick={() => handleFocusFile(item.file.id)}
+                            title={item.file.rel_path}
+                          >
+                            <div className="symbol-picker-row">
+                              <FileCode2
+                                size={12}
+                                style={{
+                                  color: langColor(item.file.language),
+                                  flexShrink: 0,
+                                }}
+                              />
+                              <span className="symbol-picker-name">{item.fileName}</span>
+                            </div>
+                            <div className="symbol-picker-file">{item.file.rel_path}</div>
+                            {edge.importedNames.length > 0 && (
+                              <div className="ref-imported-names">
+                                {edge.importedNames.slice(0, 4).join(", ")}
+                                {edge.importedNames.length > 4
+                                  ? ` +${edge.importedNames.length - 4}`
+                                  : ""}
+                              </div>
+                            )}
+                          </button>
+                          <button
+                            className="ref-focus-btn"
+                            onClick={() => handleFocusFile(item.file.id)}
+                            title="Focus this file"
+                          >
+                            <Crosshair size={12} />
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* External Packages */}
+                {focusedExternalImports.length > 0 && (
+                  <div className="ref-section">
+                    <div className="ref-section-header">
+                      <span className="ref-section-title">
+                        <Package size={12} style={{ color: "#d29922" }} />
+                        External Imports ({focusedExternalImports.length})
+                      </span>
+                    </div>
+                    {focusedExternalImports.map((imp, idx) => (
+                      <div
+                        key={`ext:${imp.raw_specifier}:${idx}`}
+                        className="ref-external-row"
+                        title={`Line ${imp.line}: ${imp.raw_specifier}`}
+                      >
+                        <div className="symbol-picker-row">
+                          <Package
+                            size={11}
+                            style={{ color: "#d29922", flexShrink: 0 }}
+                          />
+                          <span className="symbol-picker-name">
+                            {imp.external_package ?? imp.raw_specifier}
+                          </span>
+                          <span className="ref-line-tag">L{imp.line}</span>
+                        </div>
+                        {imp.imported_names.length > 0 && (
+                          <div className="ref-imported-names">
+                            {imp.imported_names.slice(0, 4).join(", ")}
+                            {imp.imported_names.length > 4
+                              ? ` +${imp.imported_names.length - 4}`
+                              : ""}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
           </div>
         </aside>
 

@@ -17,7 +17,7 @@
 
 <br />
 
-![Code Structure Generator — Symbol Reference Graph](docs/screenshots/symbol-graph.png)
+![Code Structure Generator — File Dependency Graph & VS Code-style Explorer](docs/screenshots/file-graph.png)
 
 </div>
 
@@ -28,30 +28,35 @@
 <table>
   <tr>
     <td align="center" width="50%">
+      <img src="docs/screenshots/file-graph.png" alt="File Dependency Graph with VS Code-style File Tree Explorer" />
+      <br />
+      <sub><b>File Dependency Graph, Visibility Toggles & VS Code-style File Tree</b></sub>
+    </td>
+    <td align="center" width="50%">
       <img src="docs/screenshots/symbol-graph.png" alt="Symbol Reference Graph (Functions, Constants, Variables)" />
       <br />
-      <sub><b>Symbol Reference Graph (Symbols | Files Toggle, 1–2 Hop Focus)</b></sub>
+      <sub><b>Symbol Reference Graph (Symbols | Files Toggle, AI Doc Pinning)</b></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/inspector.png" alt="File Inspector and Impact Analysis" />
       <br />
       <sub><b>File Inspector, Symbols & N-Hop Impact Analysis</b></sub>
     </td>
-  </tr>
-  <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/dependencies.png" alt="Dependencies, Hubs and Entry Points" />
       <br />
       <sub><b>High-Impact Hubs, Entry Points & Dependency Edges</b></sub>
     </td>
+  </tr>
+  <tr>
     <td align="center" width="50%">
       <img src="docs/screenshots/knowledge-pack.png" alt="AI Knowledge Pack and Focused Context" />
       <br />
       <sub><b>AI Agent Knowledge Pack (File & Symbol Hubs) & Focused Context</b></sub>
     </td>
-  </tr>
-  <tr>
-    <td align="center" colspan="2">
+    <td align="center" width="50%">
       <img src="docs/screenshots/architecture.png" alt="Architecture Docs with Mermaid Diagrams" />
       <br />
       <sub><b>Human-Readable Architecture Docs (File & Symbol Reference Mermaid Diagrams)</b></sub>
@@ -177,17 +182,18 @@ cargo run -p csg-cli -- impact /path/to/repo --target src/user/user.entity.ts --
 
 ## Performance & Verification
 
-Tested against both this mixed Rust + TypeScript repository and a real-world NestJS CRUD application (`nestjs-realworld-example-app`):
+Tested against this mixed Rust + TypeScript repository and real-world NestJS applications (`raouf-b-dev/ecommerce-store-api` and `nestjs-realworld-example-app`):
 
 | Repository | Languages | Files | Symbols | Dependency Edges | Cycles Found | Scan Time |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `raouf-b-dev/ecommerce-store-api` | TypeScript / JS | 895 | 4,122 | 3,529 | 7 | **114 ms** |
 | `nestjs-realworld-example-app` | TypeScript / JS | 36 | 110 | 72 | 1 | **16–21 ms** |
 | `code-structure-generator` (self-scan) | Rust + TypeScript / TSX | 21 | 181 | 101 | 0 | **34 ms** |
 
 ### Run Tests
 
 ```bash
-# Rust workspace unit tests (15 tests across core, analyzer-ts, analyzer-rust, exporter)
+# Rust workspace unit tests (24 tests across core, analyzer-ts, analyzer-rust, exporter)
 cargo test --workspace
 
 # Desktop frontend typecheck & Vite production build

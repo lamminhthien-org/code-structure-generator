@@ -20,6 +20,7 @@ import {
   Terminal,
 } from "lucide-react";
 import DependencyGraph from "./components/DependencyGraph";
+import FileTreeSidebar from "./components/FileTreeSidebar";
 import MarkdownRenderer from "./components/MarkdownRenderer";
 import {
   exportArchitectureDocs,
@@ -41,7 +42,6 @@ import {
 import type {
   FileNode,
   ImpactResult,
-  Language,
   ProjectMap,
   SkillInstallResult,
 } from "./types";
@@ -54,28 +54,12 @@ type ActiveTab =
   | "knowledge"
   | "architecture";
 
-function languageBadge(lang: Language): { label: string; cls: string } {
-  switch (lang) {
-    case "TypeScript":
-      return { label: "TS", cls: "lang-ts" };
-    case "Tsx":
-      return { label: "TSX", cls: "lang-tsx" };
-    case "JavaScript":
-      return { label: "JS", cls: "lang-js" };
-    case "Jsx":
-      return { label: "JSX", cls: "lang-js" };
-    case "Rust":
-      return { label: "RS", cls: "lang-rs" };
-  }
-}
-
 export default function App() {
   const inTauri = isTauriRuntime();
 
   const [rootPath, setRootPath] = useState<string>("");
   const [projectMap, setProjectMap] = useState<ProjectMap | null>(null);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
-  const [fileFilter, setFileFilter] = useState<string>("");
   const [activeTab, setActiveTab] = useState<ActiveTab>("graph");
 
   const [scanning, setScanning] = useState(false);
@@ -121,15 +105,6 @@ export default function App() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  const filteredFiles = useMemo(() => {
-    if (!projectMap) return [];
-    const q = fileFilter.trim().toLowerCase();
-    if (!q) return projectMap.files;
-    return projectMap.files.filter((f) =>
-      f.rel_path.toLowerCase().includes(q)
-    );
-  }, [projectMap, fileFilter]);
 
   const selectedFile: FileNode | null = useMemo(() => {
     if (!projectMap || !selectedFileId) return null;
@@ -454,68 +429,16 @@ export default function App() {
       )}
 
       <div className="workspace">
-        {/* Left Sidebar */}
-        <aside className="sidebar">
-          <div className="sidebar-header">
-            <div style={{ position: "relative" }}>
-              <Search
-                size={13}
-                style={{
-                  position: "absolute",
-                  left: 9,
-                  top: 9,
-                  color: "var(--text-muted)",
-                }}
-              />
-              <input
-                className="input"
-                style={{ paddingLeft: 28 }}
-                placeholder="Filter files..."
-                value={fileFilter}
-                onChange={(e) => setFileFilter(e.target.value)}
-              />
-            </div>
-            <div className="sidebar-count">
-              <span>Files</span>
-              <span className="mono">
-                {filteredFiles.length}
-                {projectMap ? ` / ${projectMap.files.length}` : ""}
-              </span>
-            </div>
-          </div>
-
-          <div className="file-list">
-            {filteredFiles.map((file) => {
-              const badge = languageBadge(file.language);
-              return (
-                <button
-                  key={file.id}
-                  className={`file-item ${
-                    selectedFileId === file.id ? "active" : ""
-                  }`}
-                  onClick={() => {
-                    setSelectedFileId(file.id);
-                    setImpactResult(null);
-                  }}
-                  title={file.rel_path}
-                >
-                  <span className={`lang-badge ${badge.cls}`}>
-                    {badge.label}
-                  </span>
-                  <span className="file-path">{file.rel_path}</span>
-                  <span className="export-count" title="Exports">
-                    {file.exports.length} exp
-                  </span>
-                </button>
-              );
-            })}
-            {!projectMap && (
-              <div className="empty-state" style={{ padding: "24px 12px" }}>
-                Scan a project to browse files.
-              </div>
-            )}
-          </div>
-        </aside>
+        {/* Left Sidebar: VS Code-style File Tree */}
+        <FileTreeSidebar
+          files={projectMap?.files ?? []}
+          selectedFileId={selectedFileId}
+          onSelectFile={(fileId) => {
+            setSelectedFileId(fileId);
+            setImpactResult(null);
+          }}
+          hasProject={Boolean(projectMap)}
+        />
 
         {/* Main View */}
         <main className="main-panel">
@@ -596,6 +519,11 @@ export default function App() {
                 {activeTab === "graph" && (
                   <DependencyGraph
                     projectMap={projectMap}
+                    selectedFileId={selectedFileId}
+                    onSelectFile={(fileId) => {
+                      setSelectedFileId(fileId);
+                      setImpactResult(null);
+                    }}
                     onInspectFile={selectFileAndInspect}
                   />
                 )}

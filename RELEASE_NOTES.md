@@ -1,3 +1,19 @@
+# Release v0.6.0
+
+## What's New
+- **VS Code-Style File Tree Explorer (`FileTreeSidebar`)**:
+  - Replaced the flat file list sidebar with a collapsible, nested folder tree featuring file counts per directory, language badges (`TS`, `TSX`, `JS`, `RS`), live search filtering with auto-expanded matches, and a collapse-all action.
+  - Synchronizes the selected file directly with the **Dependency Graph** (both **Files** and **Symbols** modes) and **Inspector** views.
+- **Enhanced File Dependency Graph with Visibility Controls**:
+  - Upgraded **Files** mode (`FileDependencyGraph`) with an interactive **Imports** / **Referenced By** inspector sidebar, per-file visibility checkboxes, and `All` / `None` section toggles to isolate specific dependency paths.
+  - Displays imported symbol names per edge and highlights circular dependencies directly on the graph.
+- **Scanner Improvements**:
+  - Updated the repository scanner to automatically ignore `.github` directories when scanning projects.
+- **Documentation & E2E Benchmarks**:
+  - Refreshed all README screenshots using a real-world DDD/Hexagonal NestJS e-commerce API (`raouf-b-dev/ecommerce-store-api`: 895 files, 4,122 symbols, 1,985 business rules, 3,529 edges scanned in 114 ms).
+
+---
+
 # Release v0.5.0
 
 ## What's New

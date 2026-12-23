@@ -26,6 +26,8 @@ import type {
 
 interface DependencyGraphProps {
   projectMap: ProjectMap;
+  selectedFileId: string | null;
+  onSelectFile: (fileId: string) => void;
   onInspectFile: (fileId: string) => void;
 }
 
@@ -145,12 +147,15 @@ function basename(path: string): string {
 
 export default function DependencyGraph({
   projectMap,
+  selectedFileId,
+  onSelectFile,
   onInspectFile,
 }: DependencyGraphProps) {
-  const [graphMode, setGraphMode] = useState<"symbols" | "files">("symbols");
+  const [graphMode, setGraphMode] = useState<"symbols" | "files">("files");
   const [searchQuery, setSearchQuery] = useState("");
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
-  const [connectedOnly, setConnectedOnly] = useState(true);
+  const [connectedOnly, setConnectedOnly] = useState(false);
+  const [scopeToFile, setScopeToFile] = useState(true);
   const [direction, setDirection] = useState<DirectionFilter>("both");
   const [maxHops, setMaxHops] = useState<1 | 2>(1);
 
@@ -271,6 +276,17 @@ export default function DependencyGraph({
     setAiDocSymbolIds([]);
   }, [index]);
 
+  // Sync focused symbol when selectedFileId changes
+  useEffect(() => {
+    if (!selectedFileId) return;
+    const firstInFile = index.all.find((s) => s.fileId === selectedFileId);
+    if (firstInFile) {
+      setFocusedId(firstInFile.id);
+      setSelectedId(firstInFile.id);
+      setHoveredId(null);
+    }
+  }, [selectedFileId, index]);
+
   function togglePinSymbol(id: string) {
     setPinnedSymbolIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
@@ -286,6 +302,9 @@ export default function DependencyGraph({
   const filteredSymbols = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return index.all.filter((sym) => {
+      if (scopeToFile && selectedFileId && sym.fileId !== selectedFileId) {
+        return false;
+      }
       if (connectedOnly && sym.incomingCount + sym.outgoingCount === 0) {
         return false;
       }
@@ -296,7 +315,7 @@ export default function DependencyGraph({
         sym.filePath.toLowerCase().includes(q)
       );
     });
-  }, [index.all, searchQuery, kindFilter, connectedOnly]);
+  }, [index.all, searchQuery, kindFilter, connectedOnly, scopeToFile, selectedFileId]);
 
   // Build focused reference subgraph (BFS up to maxHops)
   const subgraph = useMemo(() => {
@@ -664,6 +683,8 @@ export default function DependencyGraph({
     return (
       <FileDependencyGraph
         projectMap={projectMap}
+        selectedFileId={selectedFileId}
+        onSelectFile={onSelectFile}
         onInspectFile={onInspectFile}
         modeToggle={modeToggle}
       />
@@ -825,6 +846,16 @@ export default function DependencyGraph({
                 </button>
               ))}
             </div>
+
+            <label className="symbol-connected-toggle">
+              <input
+                type="checkbox"
+                checked={scopeToFile}
+                onChange={(e) => setScopeToFile(e.target.checked)}
+                disabled={!selectedFileId}
+              />
+              <span>Only symbols in selected file</span>
+            </label>
 
             <label className="symbol-connected-toggle">
               <input
