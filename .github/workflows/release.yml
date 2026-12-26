@@ -100,22 +100,35 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          {
-            if [ -f RELEASE_NOTES.md ]; then
-              cat RELEASE_NOTES.md
-              echo ""
-              echo "---"
-              echo ""
-            fi
-            cat << 'EOF'
-          See the assets below to download and install this version.
-
-          ### Choosing the right build for your machine
-
-          - **amd64 (x64)** — For machines with **AMD** or **Intel** processors (Windows, Intel Macs, Linux x86_64).
-          - **arm64** — For **MacBook / Mac with Apple Silicon (M1–M4)**, **Windows on ARM (Snapdragon)**, and **Linux ARM64**.
-          EOF
-          } > release-body.md
+          node -e "
+            const fs = require('fs');
+            const tag = process.env.GITHUB_REF_NAME || '';
+            const repo = process.env.GITHUB_REPOSITORY || '';
+            let section = '';
+            if (fs.existsSync('RELEASE_NOTES.md')) {
+              const content = fs.readFileSync('RELEASE_NOTES.md', 'utf8').replace(/\r\n/g, '\n');
+              const sections = content.split(/(?=^# Release )/m).filter(s => s.startsWith('# Release '));
+              const matched = sections.find(s => s.startsWith('# Release ' + tag + '\n') || s.startsWith('# Release ' + tag + ' '));
+              section = (matched || sections[0] || '').trim();
+            }
+            const parts = [];
+            if (section) {
+              parts.push(section);
+              if (repo && tag) {
+                parts.push('Full changelog: [RELEASE_NOTES.md](https://github.com/' + repo + '/blob/' + tag + '/RELEASE_NOTES.md)');
+              }
+              parts.push('---');
+            }
+            parts.push([
+              'See the assets below to download and install this version.',
+              '',
+              '### Choosing the right build for your machine',
+              '',
+              '- **amd64 (x64)** — For machines with **AMD** or **Intel** processors (Windows, Intel Macs, Linux x86_64).',
+              '- **arm64** — For **MacBook / Mac with Apple Silicon (M1–M4)**, **Windows on ARM (Snapdragon)**, and **Linux ARM64**.',
+            ].join('\n'));
+            fs.writeFileSync('release-body.md', parts.join('\n\n') + '\n');
+          "
 
       - name: Upload desktop release assets
         if: startsWith(github.ref, 'refs/tags/v')
