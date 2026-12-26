@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::fs;
+use std::io::{BufWriter, Write as _};
 use std::path::Path;
 
 use csg_core::{FileNode, ProjectMap, ReferenceEdge};
@@ -8,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::util::{
     compute_symbol_reference_summary, format_export_kind, format_language, format_symbol_kind,
-    format_visibility, group_files_by_module, slugify_module,
+    format_visibility, group_files_by_module, slugify_module, SymbolReferenceSummary,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -34,9 +35,22 @@ pub struct KnowledgePackManifest {
 /// Render `INDEX.md` in memory (suitable for both disk export and UI preview).
 pub fn render_knowledge_index(map: &ProjectMap) -> String {
     let grouped = group_files_by_module(map);
-    let module_entries = build_module_entries(&grouped);
+    let sym_summary = compute_symbol_reference_summary(map);
+    render_knowledge_index_with_precomputed(map, &grouped, &sym_summary)
+}
 
-    let mut out = String::new();
+pub(crate) fn render_knowledge_index_with_precomputed(
+    map: &ProjectMap,
+    grouped: &BTreeMap<String, Vec<&FileNode>>,
+    sym_summary: &SymbolReferenceSummary,
+) -> String {
+    let module_entries = build_module_entries(grouped);
+
+    let estimated_cap = 2048
+        + module_entries.len() * 128
+        + map.external_deps.len() * 32
+        + map.metrics.entry_points.len() * 48;
+    let mut out = String::with_capacity(estimated_cap);
     let _ = writeln!(out, "# Codebase Knowledge Index\n");
     let _ = writeln!(
         out,
@@ -104,7 +118,6 @@ pub fn render_knowledge_index(map: &ProjectMap) -> String {
     }
 
     // High-Impact Hub Symbols (Functions, Constants, Variables, Types)
-    let sym_summary = compute_symbol_reference_summary(map);
     let _ = writeln!(
         out,
         "## High-Impact Hub Symbols (Functions, Constants, Variables)\n"
@@ -198,34 +211,49 @@ pub fn export_knowledge_pack(
     map: &ProjectMap,
     out_dir: &Path,
 ) -> Result<KnowledgePackManifest, String> {
+    let grouped = group_files_by_module(map);
+    let sym_summary = compute_symbol_reference_summary(map);
+    export_knowledge_pack_with_precomputed(map, out_dir, &grouped, &sym_summary)
+}
+
+pub(crate) fn export_knowledge_pack_with_precomputed(
+    map: &ProjectMap,
+    out_dir: &Path,
+    grouped: &BTreeMap<String, Vec<&FileNode>>,
+    sym_summary: &SymbolReferenceSummary,
+) -> Result<KnowledgePackManifest, String> {
     let modules_dir = out_dir.join("modules");
     fs::create_dir_all(&modules_dir)
         .map_err(|e| format!("Failed to create knowledge pack directory: {e}"))?;
 
-    let grouped = group_files_by_module(map);
-    let module_entries = build_module_entries(&grouped);
+    let module_entries = build_module_entries(grouped);
 
     // 1. Write INDEX.md
-    let index_content = render_knowledge_index(map);
+    let index_content = render_knowledge_index_with_precomputed(map, grouped, sym_summary);
     let index_path = out_dir.join("INDEX.md");
     fs::write(&index_path, index_content)
         .map_err(|e| format!("Failed to write INDEX.md: {e}"))?;
 
-    // 2. Write modules/<slug>.md
+    // 2. Write modules/<slug>.md using pre-indexed edges (O(1) lookup per file)
+    let edge_index = EdgeIndex::build(map);
     for entry in &module_entries {
         if let Some(files) = grouped.get(&entry.module_name) {
-            let doc = render_module_doc(map, &entry.module_name, files);
+            let doc = render_module_doc(&entry.module_name, files, &edge_index);
             let doc_path = out_dir.join(&entry.rel_path);
             fs::write(&doc_path, doc)
                 .map_err(|e| format!("Failed to write {}: {e}", entry.rel_path))?;
         }
     }
 
-    // 3. Write graph.json
-    let graph_json = serde_json::to_string_pretty(map)
-        .map_err(|e| format!("Failed to serialize ProjectMap to JSON: {e}"))?;
+    // 3. Write graph.json (streamed via BufWriter to avoid giant in-memory JSON string)
     let graph_json_path = out_dir.join("graph.json");
-    fs::write(&graph_json_path, graph_json)
+    let graph_file = fs::File::create(&graph_json_path)
+        .map_err(|e| format!("Failed to write graph.json: {e}"))?;
+    let mut writer = BufWriter::new(graph_file);
+    serde_json::to_writer_pretty(&mut writer, map)
+        .map_err(|e| format!("Failed to serialize ProjectMap to JSON: {e}"))?;
+    writer
+        .flush()
         .map_err(|e| format!("Failed to write graph.json: {e}"))?;
 
     Ok(KnowledgePackManifest {
@@ -236,6 +264,67 @@ pub fn export_knowledge_pack(
         total_files: map.metrics.total_files,
         total_symbols: map.metrics.total_symbols,
     })
+}
+
+struct EdgeIndex<'a> {
+    outbound_files: HashMap<&'a str, BTreeSet<&'a str>>,
+    inbound_files: HashMap<&'a str, BTreeSet<&'a str>>,
+    outgoing_refs: HashMap<&'a str, Vec<&'a ReferenceEdge>>,
+    incoming_refs: HashMap<&'a str, Vec<&'a ReferenceEdge>>,
+}
+
+impl<'a> EdgeIndex<'a> {
+    fn build(map: &'a ProjectMap) -> Self {
+        let mut outbound_files: HashMap<&'a str, BTreeSet<&'a str>> = HashMap::new();
+        let mut inbound_files: HashMap<&'a str, BTreeSet<&'a str>> = HashMap::new();
+        for edge in &map.file_edges {
+            outbound_files
+                .entry(edge.from_file_id.as_str())
+                .or_default()
+                .insert(edge.to_file_id.as_str());
+            inbound_files
+                .entry(edge.to_file_id.as_str())
+                .or_default()
+                .insert(edge.from_file_id.as_str());
+        }
+
+        let mut outgoing_refs: HashMap<&'a str, Vec<&'a ReferenceEdge>> = HashMap::new();
+        let mut incoming_refs: HashMap<&'a str, Vec<&'a ReferenceEdge>> = HashMap::new();
+        for edge in &map.symbol_edges {
+            outgoing_refs
+                .entry(edge.from_file_id.as_str())
+                .or_default()
+                .push(edge);
+            incoming_refs
+                .entry(edge.to_file_id.as_str())
+                .or_default()
+                .push(edge);
+        }
+
+        for refs in outgoing_refs.values_mut() {
+            refs.sort_by(|a, b| {
+                a.line
+                    .cmp(&b.line)
+                    .then_with(|| a.to_file_id.cmp(&b.to_file_id))
+                    .then_with(|| a.to_symbol_name.cmp(&b.to_symbol_name))
+            });
+        }
+        for refs in incoming_refs.values_mut() {
+            refs.sort_by(|a, b| {
+                a.from_file_id
+                    .cmp(&b.from_file_id)
+                    .then_with(|| a.line.cmp(&b.line))
+                    .then_with(|| a.to_symbol_name.cmp(&b.to_symbol_name))
+            });
+        }
+
+        Self {
+            outbound_files,
+            inbound_files,
+            outgoing_refs,
+            incoming_refs,
+        }
+    }
 }
 
 fn build_module_entries(grouped: &BTreeMap<String, Vec<&FileNode>>) -> Vec<ModuleDocEntry> {
@@ -268,11 +357,16 @@ fn build_module_entries(grouped: &BTreeMap<String, Vec<&FileNode>>) -> Vec<Modul
     entries
 }
 
-fn render_module_doc(map: &ProjectMap, module_name: &str, files: &[&FileNode]) -> String {
-    let mut out = String::new();
+fn render_module_doc(
+    module_name: &str,
+    files: &[&FileNode],
+    edge_index: &EdgeIndex<'_>,
+) -> String {
     let total_lines: usize = files.iter().map(|f| f.line_count).sum();
     let total_exports: usize = files.iter().map(|f| f.exports.len()).sum();
     let total_symbols: usize = files.iter().map(|f| f.symbols.len()).sum();
+    let estimated_cap = 256 + files.len() * 256 + total_exports * 64 + total_symbols * 96;
+    let mut out = String::with_capacity(estimated_cap);
 
     let _ = writeln!(out, "# Module: `{}`\n", module_name);
     let _ = writeln!(
@@ -335,63 +429,42 @@ fn render_module_doc(map: &ProjectMap, module_name: &str, files: &[&FileNode]) -
         }
 
         // Outbound file dependencies
-        let outbound: BTreeSet<&str> = map
-            .file_edges
-            .iter()
-            .filter(|e| e.from_file_id == file.id)
-            .map(|e| e.to_file_id.as_str())
-            .collect();
-
         let _ = writeln!(out, "\n### Outbound Dependencies\n");
-        if outbound.is_empty() {
-            let _ = writeln!(out, "_None_");
-        } else {
-            for dep in outbound {
-                let _ = writeln!(out, "- `{}`", dep);
+        match edge_index.outbound_files.get(file.id.as_str()) {
+            Some(outbound) if !outbound.is_empty() => {
+                for dep in outbound {
+                    let _ = writeln!(out, "- `{}`", dep);
+                }
+            }
+            _ => {
+                let _ = writeln!(out, "_None_");
             }
         }
 
         // Inbound dependents
-        let inbound: BTreeSet<&str> = map
-            .file_edges
-            .iter()
-            .filter(|e| e.to_file_id == file.id)
-            .map(|e| e.from_file_id.as_str())
-            .collect();
-
         let _ = writeln!(out, "\n### Inbound Dependents\n");
-        if inbound.is_empty() {
-            let _ = writeln!(out, "_None_");
-        } else {
-            for dep in inbound {
-                let _ = writeln!(out, "- `{}`", dep);
+        match edge_index.inbound_files.get(file.id.as_str()) {
+            Some(inbound) if !inbound.is_empty() => {
+                for dep in inbound {
+                    let _ = writeln!(out, "- `{}`", dep);
+                }
+            }
+            _ => {
+                let _ = writeln!(out, "_None_");
             }
         }
 
         // Key cross-file function calls / references
-        let mut outgoing_refs: Vec<&ReferenceEdge> = map
-            .symbol_edges
-            .iter()
-            .filter(|e| e.from_file_id == file.id)
-            .collect();
-        outgoing_refs.sort_by(|a, b| {
-            a.line
-                .cmp(&b.line)
-                .then_with(|| a.to_file_id.cmp(&b.to_file_id))
-                .then_with(|| a.to_symbol_name.cmp(&b.to_symbol_name))
-        });
-
-        let mut incoming_refs: Vec<&ReferenceEdge> = map
-            .symbol_edges
-            .iter()
-            .filter(|e| e.to_file_id == file.id)
-            .collect();
-        incoming_refs.sort_by(|a, b| {
-            a.from_file_id
-                .cmp(&b.from_file_id)
-                .then_with(|| a.line.cmp(&b.line))
-                .then_with(|| a.to_symbol_name.cmp(&b.to_symbol_name))
-        });
+        let outgoing_refs: &[&ReferenceEdge] = edge_index
+            .outgoing_refs
+            .get(file.id.as_str())
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let incoming_refs: &[&ReferenceEdge] = edge_index
+            .incoming_refs
+            .get(file.id.as_str())
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
 
         let _ = writeln!(out, "\n### Cross-File Calls & References\n");
         if outgoing_refs.is_empty() && incoming_refs.is_empty() {

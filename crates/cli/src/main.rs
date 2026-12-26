@@ -1,4 +1,5 @@
 use std::fs;
+use std::io::{BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 use std::process;
 use std::time::Instant;
@@ -251,9 +252,13 @@ fn run() -> Result<(), String> {
                         })?;
                     }
                 }
-                let serialized = serde_json::to_string_pretty(&map)
+                let file = fs::File::create(&json_path).map_err(|e| {
+                    format!("Failed to write JSON to '{}': {e}", json_path.display())
+                })?;
+                let mut writer = BufWriter::new(file);
+                serde_json::to_writer_pretty(&mut writer, &map)
                     .map_err(|e| format!("Failed to serialize ProjectMap: {e}"))?;
-                fs::write(&json_path, serialized).map_err(|e| {
+                writer.flush().map_err(|e| {
                     format!("Failed to write JSON to '{}': {e}", json_path.display())
                 })?;
                 println!("\nWrote ProjectMap JSON to {}", json_path.display());

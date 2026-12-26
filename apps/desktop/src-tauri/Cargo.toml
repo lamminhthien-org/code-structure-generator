@@ -2,7 +2,7 @@
 
 [package]
 name = "csg-desktop"
-version = "0.6.0"
+version = "0.6.1"
 description = "Code Structure Generator Desktop App"
 edition = "2021"
 

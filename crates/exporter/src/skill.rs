@@ -4,7 +4,10 @@ use std::path::{Path, PathBuf};
 use csg_core::ProjectMap;
 use serde::{Deserialize, Serialize};
 
-use crate::{export_architecture_docs, export_business_rules_docs, export_knowledge_pack};
+use crate::architecture::export_architecture_docs_with_precomputed;
+use crate::knowledge_pack::export_knowledge_pack_with_precomputed;
+use crate::util::{compute_symbol_reference_summary, group_files_by_module};
+use crate::export_business_rules_docs;
 
 pub const SKILL_NAME: &str = "code-structure";
 
@@ -56,8 +59,16 @@ pub fn default_analysis_dir(project_root: &Path) -> Result<PathBuf, String> {
 /// `<parent>/<project-name>-code-structure-analyze`.
 pub fn export_project_analysis(map: &ProjectMap) -> Result<AnalysisExportResult, String> {
     let analysis_dir = default_analysis_dir(Path::new(&map.root_path))?;
-    let manifest = export_knowledge_pack(map, &analysis_dir)?;
-    export_architecture_docs(map, &analysis_dir.join("ARCHITECTURE.md"))?;
+    let grouped = group_files_by_module(map);
+    let sym_summary = compute_symbol_reference_summary(map);
+    let manifest =
+        export_knowledge_pack_with_precomputed(map, &analysis_dir, &grouped, &sym_summary)?;
+    export_architecture_docs_with_precomputed(
+        map,
+        &analysis_dir.join("ARCHITECTURE.md"),
+        &grouped,
+        &sym_summary,
+    )?;
     export_business_rules_docs(map, &analysis_dir.join("BUSINESS_RULES.md"))?;
 
     Ok(AnalysisExportResult {

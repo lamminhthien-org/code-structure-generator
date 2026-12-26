@@ -65,7 +65,7 @@ export async function getImpact(
   if (!isTauriRuntime()) {
     return computeDemoImpact(map, targetFileId, maxHops);
   }
-  return invoke<ImpactResult>("get_impact", { map, targetFileId, maxHops });
+  return invoke<ImpactResult>("get_impact", { map: null, targetFileId, maxHops });
 }
 
 export async function previewKnowledgeIndex(map: ProjectMap): Promise<string> {
@@ -75,7 +75,7 @@ export async function previewKnowledgeIndex(map: ProjectMap): Promise<string> {
       .map((h) => `- \`${h.file_id}\` (in: ${h.in_degree}, out: ${h.out_degree})`)
       .join("\n")}\n\n> Open in the Tauri desktop app to scan real repositories and export full Knowledge Packs.`;
   }
-  return invoke<string>("preview_knowledge_index", { map });
+  return invoke<string>("preview_knowledge_index", { map: null });
 }
 
 export async function previewFocusedContext(
@@ -86,7 +86,7 @@ export async function previewFocusedContext(
   if (!isTauriRuntime()) {
     return `# Focused Context: \`${target}\` (max_hops=${maxHops})\n\n> Demo preview mode. Launch via \`tauri dev\` for full AST-backed context generation.`;
   }
-  return invoke<string>("preview_focused_context", { map, target, maxHops });
+  return invoke<string>("preview_focused_context", { map: null, target, maxHops });
 }
 
 export async function previewArchitectureDocs(map: ProjectMap): Promise<string> {
@@ -99,7 +99,7 @@ export async function previewArchitectureDocs(map: ProjectMap): Promise<string> 
       .join("\n");
     return `# Architecture Overview (Demo Preview)\n\n\`\`\`mermaid\nflowchart LR\n${edges}\n\`\`\`\n\n## External Dependencies\n${map.external_deps.map((d) => `- \`${d}\``).join("\n")}`;
   }
-  return invoke<string>("preview_architecture_docs", { map });
+  return invoke<string>("preview_architecture_docs", { map: null });
 }
 
 export async function previewBusinessRules(map: ProjectMap): Promise<string> {
@@ -110,7 +110,7 @@ export async function previewBusinessRules(map: ProjectMap): Promise<string> {
     );
     return `# Business Rules & Test Scenarios (Demo Preview)\n\nTotal rules: ${map.business_rules.length}\n\n${lines.join("\n")}`;
   }
-  return invoke<string>("preview_business_rules", { map });
+  return invoke<string>("preview_business_rules", { map: null });
 }
 
 export async function exportBusinessRules(
@@ -120,7 +120,7 @@ export async function exportBusinessRules(
   if (!isTauriRuntime()) {
     throw new Error("Exporting to disk requires the Tauri desktop runtime.");
   }
-  return invoke<void>("export_business_rules_cmd", { map, outPath });
+  return invoke<void>("export_business_rules_cmd", { map: null, outPath });
 }
 
 export async function exportKnowledgePack(
@@ -131,7 +131,7 @@ export async function exportKnowledgePack(
     throw new Error("Exporting to disk requires the Tauri desktop runtime.");
   }
   return invoke<KnowledgePackManifest>("export_knowledge_pack_cmd", {
-    map,
+    map: null,
     outDir,
   });
 }
@@ -143,7 +143,7 @@ export async function exportArchitectureDocs(
   if (!isTauriRuntime()) {
     throw new Error("Exporting to disk requires the Tauri desktop runtime.");
   }
-  return invoke<void>("export_architecture_docs_cmd", { map, outPath });
+  return invoke<void>("export_architecture_docs_cmd", { map: null, outPath });
 }
 
 export async function saveProjectAnalysis(
@@ -158,7 +158,7 @@ export async function saveProjectAnalysis(
       module_doc_count: 1,
     };
   }
-  return invoke<AnalysisExportResult>("save_project_analysis_cmd", { map });
+  return invoke<AnalysisExportResult>("save_project_analysis_cmd", { map: null });
 }
 
 export async function installAiSkill(): Promise<SkillInstallResult> {
@@ -196,7 +196,7 @@ export async function generateSymbolAiDoc(
   if (!isTauriRuntime()) {
     return buildDemoSymbolAiDoc(map, symbolIds, options);
   }
-  return invoke<string>("generate_symbol_ai_doc", { map, symbolIds, options });
+  return invoke<string>("generate_symbol_ai_doc", { map: null, symbolIds, options });
 }
 
 export async function exportSymbolAiDoc(
@@ -209,7 +209,7 @@ export async function exportSymbolAiDoc(
     throw new Error("Exporting to disk requires the Tauri desktop runtime.");
   }
   return invoke<void>("export_symbol_ai_doc_cmd", {
-    map,
+    map: null,
     symbolIds,
     options,
     outPath,

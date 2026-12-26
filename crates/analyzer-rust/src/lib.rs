@@ -1,8 +1,9 @@
 mod resolver;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use csg_core::{
     BusinessRule, DiscoveredFile, ExportKind, ExportRecord, FileNode, ImportRecord, Language,
@@ -13,15 +14,30 @@ use syn::spanned::Spanned;
 use syn::visit::{self, Visit};
 use syn::{Expr, ImplItem, Item, UseTree, Visibility as SynVisibility};
 
-use crate::resolver::CrateResolver;
+use crate::resolver::{CrateResolver, WorkspaceCache};
 
 /// Static analyzer for Rust (`.rs`) source files using `syn`.
 #[derive(Debug, Default)]
-pub struct RustAnalyzer;
+pub struct RustAnalyzer {
+    workspace_cache: Mutex<HashMap<PathBuf, Arc<WorkspaceCache>>>,
+}
 
 impl RustAnalyzer {
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    fn get_or_init_cache(&self, root: &Path) -> Arc<WorkspaceCache> {
+        let mut cache = self
+            .workspace_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(entry) = cache.get(root) {
+            return Arc::clone(entry);
+        }
+        let entry = Arc::new(WorkspaceCache::new(root));
+        cache.insert(root.to_path_buf(), Arc::clone(&entry));
+        entry
     }
 }
 
@@ -38,7 +54,8 @@ impl LanguageAnalyzer for RustAnalyzer {
         let syntax = syn::parse_file(&source)
             .map_err(|e| format!("Failed to parse Rust file '{}': {e}", file.rel_path))?;
 
-        let resolver = CrateResolver::new(root, &file.abs_path);
+        let cache = self.get_or_init_cache(root);
+        let resolver = CrateResolver::with_cache(cache, &file.abs_path);
 
         let mut imports = Vec::new();
         let mut exports = Vec::new();
@@ -421,6 +438,7 @@ struct BodyRefVisitor<'a> {
     resolver: &'a CrateResolver,
     import_map: &'a HashMap<String, String>,
     refs: Vec<SymbolRef>,
+    seen: HashSet<(String, Option<String>, usize, bool)>,
 }
 
 impl<'a> BodyRefVisitor<'a> {
@@ -448,13 +466,18 @@ impl<'a> BodyRefVisitor<'a> {
             }
         };
 
-        self.refs.push(SymbolRef {
-            target_name,
-            target_file_id,
-            target_symbol_id: None,
-            line,
-            is_call,
-        });
+        if self
+            .seen
+            .insert((target_name.clone(), target_file_id.clone(), line, is_call))
+        {
+            self.refs.push(SymbolRef {
+                target_name,
+                target_file_id,
+                target_symbol_id: None,
+                line,
+                is_call,
+            });
+        }
     }
 }
 
@@ -471,13 +494,17 @@ impl<'ast> Visit<'ast> for BodyRefVisitor<'_> {
     }
 
     fn visit_expr_method_call(&mut self, node: &'ast syn::ExprMethodCall) {
-        self.refs.push(SymbolRef {
-            target_name: node.method.to_string(),
-            target_file_id: None,
-            target_symbol_id: None,
-            line: node.method.span().start().line,
-            is_call: true,
-        });
+        let target_name = node.method.to_string();
+        let line = node.method.span().start().line;
+        if self.seen.insert((target_name.clone(), None, line, true)) {
+            self.refs.push(SymbolRef {
+                target_name,
+                target_file_id: None,
+                target_symbol_id: None,
+                line,
+                is_call: true,
+            });
+        }
         self.visit_expr(&node.receiver);
         for arg in &node.args {
             self.visit_expr(arg);
@@ -499,6 +526,7 @@ fn extract_references(
         resolver,
         import_map,
         refs: Vec::new(),
+        seen: HashSet::new(),
     };
     visitor.visit_block(block);
     visitor.refs

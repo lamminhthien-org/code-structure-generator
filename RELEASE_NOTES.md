@@ -1,3 +1,18 @@
+# Release v0.6.1
+
+## Performance & Responsiveness Improvements
+- **Up to 12.9× Faster Large-Repo Scanning & Exporting**:
+  - **TypeScript Analyzer (`csg-analyzer-ts`)**: Added per-root thread-safe `oxc_resolver::Resolver` caching shared across Rayon worker threads (eliminating per-file `tsconfig.json` re-reads and filesystem syscall storms) and skipped `TestRuleCollector` AST passes on non-test files.
+  - **Rust Analyzer (`csg-analyzer-rust`)**: Added per-root `WorkspaceCache` for workspace crate discovery, module file lookups, directory existence checks, and canonical file IDs, plus reference deduplication in `BodyRefVisitor`.
+  - **Knowledge Pack & Architecture Exporter (`csg-exporter`, `csg-cli`)**: Replaced quadratic `O(F × E)` per-file edge scans in `render_module_doc` with a single `O(F + E)` pre-indexed `EdgeIndex`, shared precomputed module grouping and symbol reference summaries across export passes, and switched `graph.json` writing to streaming `BufWriter` (`-31%` peak RSS memory).
+- **Non-Blocking Tauri Desktop Backend & IPC State Cache**:
+  - Converted all 12 heavy Tauri commands (`scan_project`, `get_impact`, `preview_*`, `export_*`, `save_project_analysis_cmd`, `generate_symbol_ai_doc`, `export_symbol_ai_doc_cmd`) to `async fn` using `tauri::async_runtime::spawn_blocking` so the desktop UI never freezes on older/constrained CPUs.
+  - Added `ProjectMapState` (`Arc<RwLock<Option<ProjectMap>>>`) in `tauri::State` and updated `tauriApi.ts` to avoid round-tripping the full `ProjectMap` JSON across IPC on every user action.
+- **Benchmarking**:
+  - Added `scripts/bench_backend.py` to benchmark CLI scanning/exporting and peak RSS across synthetic TypeScript + Rust monorepos (200 to 10,000 files) under constrained thread counts (2, 4, and 10 threads). On 10,000 files (2 threads), full `scan+export` dropped from `6.36s` / `199 MB` to `0.49s` / `138 MB`.
+
+---
+
 # Release v0.6.0
 
 ## What's New

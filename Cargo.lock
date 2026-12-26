@@ -258,7 +258,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "csg-analyzer-rust"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "csg-core",
  "proc-macro2",
@@ -269,7 +269,7 @@ dependencies = [
 
 [[package]]
 name = "csg-analyzer-ts"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "csg-core",
  "oxc_allocator",
@@ -284,7 +284,7 @@ dependencies = [
 
 [[package]]
 name = "csg-cli"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "clap",
  "csg-analyzer-rust",
@@ -297,7 +297,7 @@ dependencies = [
 
 [[package]]
 name = "csg-core"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "chrono",
  "ignore",
@@ -309,7 +309,7 @@ dependencies = [
 
 [[package]]
 name = "csg-exporter"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
  "csg-core",
  "serde",

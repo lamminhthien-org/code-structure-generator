@@ -3,11 +3,11 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use csg_core::ProjectMap;
+use csg_core::{FileNode, ProjectMap};
 
 use crate::util::{
     compute_symbol_reference_summary, escape_mermaid_label, format_language, format_symbol_kind,
-    group_files_by_module, module_group_for_path, sanitize_mermaid_id,
+    group_files_by_module, module_group_for_path, sanitize_mermaid_id, SymbolReferenceSummary,
 };
 
 const MAX_FILE_LEVEL_MERMAID_NODES: usize = 40;
@@ -16,8 +16,20 @@ const MAX_SYMBOL_MERMAID_EDGES: usize = 30;
 /// Render human-readable `ARCHITECTURE.md` with metrics, warnings, Mermaid diagram, and module table.
 pub fn render_architecture_docs(map: &ProjectMap) -> String {
     let grouped = group_files_by_module(map);
+    let sym_summary = compute_symbol_reference_summary(map);
+    render_architecture_docs_with_precomputed(map, &grouped, &sym_summary)
+}
 
-    let mut out = String::new();
+pub(crate) fn render_architecture_docs_with_precomputed(
+    map: &ProjectMap,
+    grouped: &BTreeMap<String, Vec<&FileNode>>,
+    sym_summary: &SymbolReferenceSummary,
+) -> String {
+    let estimated_cap = 2048
+        + grouped.len() * 160
+        + map.files.len().min(MAX_FILE_LEVEL_MERMAID_NODES) * 96
+        + map.external_deps.len() * 32;
+    let mut out = String::with_capacity(estimated_cap);
     let _ = writeln!(out, "# Architecture Overview\n");
 
     // Overview & Metrics
@@ -94,13 +106,12 @@ pub fn render_architecture_docs(map: &ProjectMap) -> String {
             map.files.len(),
             MAX_FILE_LEVEL_MERMAID_NODES
         );
-        render_module_level_mermaid(&mut out, map, &grouped);
+        render_module_level_mermaid(&mut out, map, grouped);
     } else {
         render_file_level_mermaid(&mut out, map);
     }
 
     // Symbol Reference Hubs & Diagram (Functions, Constants, Variables, Types)
-    let sym_summary = compute_symbol_reference_summary(map);
     let _ = writeln!(out, "## Symbol Reference Hubs\n");
     if sym_summary.hubs.is_empty() {
         let _ = writeln!(out, "_No symbol-level references detected._\n");
@@ -184,7 +195,7 @@ pub fn render_architecture_docs(map: &ProjectMap) -> String {
             "| Module | Files | Lines | Symbols | Exports | Outbound Module Deps |"
         );
         let _ = writeln!(out, "| :--- | ---: | ---: | ---: | ---: | :--- |");
-        for (module_name, files) in &grouped {
+        for (module_name, files) in grouped {
             let total_lines: usize = files.iter().map(|f| f.line_count).sum();
             let total_symbols: usize = files.iter().map(|f| f.symbols.len()).sum();
             let total_exports: usize = files.iter().map(|f| f.exports.len()).sum();
@@ -218,6 +229,17 @@ pub fn render_architecture_docs(map: &ProjectMap) -> String {
 
 /// Write `render_architecture_docs` output to `out_path`.
 pub fn export_architecture_docs(map: &ProjectMap, out_path: &Path) -> Result<(), String> {
+    let grouped = group_files_by_module(map);
+    let sym_summary = compute_symbol_reference_summary(map);
+    export_architecture_docs_with_precomputed(map, out_path, &grouped, &sym_summary)
+}
+
+pub(crate) fn export_architecture_docs_with_precomputed(
+    map: &ProjectMap,
+    out_path: &Path,
+    grouped: &BTreeMap<String, Vec<&FileNode>>,
+    sym_summary: &SymbolReferenceSummary,
+) -> Result<(), String> {
     if let Some(parent) = out_path.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent)
@@ -225,7 +247,7 @@ pub fn export_architecture_docs(map: &ProjectMap, out_path: &Path) -> Result<(),
         }
     }
 
-    let content = render_architecture_docs(map);
+    let content = render_architecture_docs_with_precomputed(map, grouped, sym_summary);
     fs::write(out_path, content)
         .map_err(|e| format!("Failed to write architecture docs to {:?}: {e}", out_path))
 }

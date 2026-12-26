@@ -2,7 +2,8 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use csg_core::{
     normalize_rel_path, BusinessRule, DiscoveredFile, ExportKind, ExportRecord, FileNode,
@@ -23,11 +24,28 @@ use oxc_span::SourceType;
 
 /// TypeScript / JavaScript analyzer implementing [`csg_core::LanguageAnalyzer`].
 #[derive(Debug, Default)]
-pub struct TsAnalyzer;
+pub struct TsAnalyzer {
+    resolver_cache: Mutex<HashMap<PathBuf, Arc<(PathBuf, Resolver)>>>,
+}
 
 impl TsAnalyzer {
     pub fn new() -> Self {
-        Self
+        Self::default()
+    }
+
+    fn get_or_init_resolver(&self, root: &Path) -> Arc<(PathBuf, Resolver)> {
+        let mut cache = self
+            .resolver_cache
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(entry) = cache.get(root) {
+            return Arc::clone(entry);
+        }
+        let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let resolver = build_resolver(&canonical_root);
+        let entry = Arc::new((canonical_root, resolver));
+        cache.insert(root.to_path_buf(), Arc::clone(&entry));
+        entry
     }
 }
 
@@ -72,8 +90,8 @@ impl LanguageAnalyzer for TsAnalyzer {
             ));
         }
 
-        let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-        let resolver = build_resolver(&canonical_root);
+        let cached = self.get_or_init_resolver(root);
+        let (canonical_root, resolver) = cached.as_ref();
         let file_dir = file
             .abs_path
             .parent()
@@ -83,9 +101,9 @@ impl LanguageAnalyzer for TsAnalyzer {
             file_id: &file.id,
             source: &source,
             line_index: &line_index,
-            resolver: &resolver,
+            resolver,
             root,
-            canonical_root: &canonical_root,
+            canonical_root: canonical_root.as_path(),
             file_dir,
             imports: Vec::new(),
             exports: Vec::new(),
@@ -515,18 +533,20 @@ impl<'a> FileExtractor<'a> {
         }
 
         // Pass 3: Extract business rules / test scenarios from test blocks.
-        let framework = detect_ts_test_framework(&self.imports);
-        let mut rule_collector = TestRuleCollector {
-            file_id: self.file_id,
-            line_index: self.line_index,
-            imported_bindings: &self.imported_bindings,
-            local_symbol_names: &self.local_symbol_names,
-            framework,
-            suite_stack: Vec::new(),
-            rules: Vec::new(),
-        };
-        rule_collector.visit_program(program);
-        self.business_rules = rule_collector.rules;
+        if is_ts_test_file(self.file_id, &self.imports) {
+            let framework = detect_ts_test_framework(&self.imports);
+            let mut rule_collector = TestRuleCollector {
+                file_id: self.file_id,
+                line_index: self.line_index,
+                imported_bindings: &self.imported_bindings,
+                local_symbol_names: &self.local_symbol_names,
+                framework,
+                suite_stack: Vec::new(),
+                rules: Vec::new(),
+            };
+            rule_collector.visit_program(program);
+            self.business_rules = rule_collector.rules;
+        }
     }
 
     fn collect_require_bindings(&mut self, var_decl: &VariableDeclaration<'_>) {
@@ -1013,6 +1033,25 @@ fn extract_require_specifier(expr: &Expression<'_>) -> Option<String> {
     } else {
         None
     }
+}
+
+fn is_ts_test_file(rel_path: &str, imports: &[ImportRecord]) -> bool {
+    let lower = rel_path.to_ascii_lowercase();
+    if lower.contains(".test.")
+        || lower.contains(".spec.")
+        || lower.contains("_test.")
+        || lower.contains("_spec.")
+        || lower.contains("__tests__/")
+        || lower.starts_with("tests/")
+        || lower.contains("/tests/")
+        || lower.starts_with("test/")
+        || lower.contains("/test/")
+        || lower.starts_with("e2e/")
+        || lower.contains("/e2e/")
+    {
+        return true;
+    }
+    detect_ts_test_framework(imports) != "js/ts-test"
 }
 
 fn detect_ts_test_framework(imports: &[ImportRecord]) -> &'static str {
