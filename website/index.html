@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Code Structure Generator (CSG) — Deterministic Codebase Mapper</title>
+    <meta
+      name="description"
+      content="Blazing-fast, deterministic code structure mapper built with Rust, Oxc, Syn & Tauri v2. Map every file, dependency, and symbol across TypeScript, JavaScript, and Rust."
+    />
+    <link rel="icon" type="image/png" href="./assets/icon.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="nav">
+      <div class="container nav-inner">
+        <a class="brand" href="./index.html">
+          <img src="./assets/icon.png" alt="CSG Logo" />
+          <span>Code Structure Generator</span>
+        </a>
+        <nav class="nav-links">
+          <a href="#features">Features</a>
+          <a href="#screenshots">Screenshots</a>
+          <a href="#benchmarks">Benchmarks</a>
+          <a href="#cli">CLI</a>
+        </nav>
+        <div class="nav-actions">
+          <a
+            class="btn btn-secondary btn-sm"
+            href="https://github.com/lamminhthien-org/code-structure-generator"
+            target="_blank"
+            rel="noopener"
+          >
+            GitHub
+          </a>
+          <a class="btn btn-primary btn-sm" href="./download.html">Download</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="container">
+          <div class="pill">
+            <span class="pill-dot"></span>
+            <span id="hero-version">Rust · Oxc · Syn · Tauri v2</span>
+          </div>
+          <h1>Map Every File, Symbol &amp; Dependency in Milliseconds</h1>
+          <p class="lead">
+            A blazing-fast, deterministic code structure mapper for TypeScript, JavaScript, and Rust codebases —
+            with zero AI required — generating AI Agent Knowledge Packs and human-readable architecture docs.
+          </p>
+          <div class="hero-cta">
+            <a class="btn btn-primary btn-lg" href="./download.html">⬇ Download CSG</a>
+            <a
+              class="btn btn-secondary btn-lg"
+              href="https://github.com/lamminhthien-org/code-structure-generator"
+              target="_blank"
+              rel="noopener"
+            >
+              View on GitHub ↗
+            </a>
+          </div>
+          <div class="platform-note">
+            Available for macOS (Apple Silicon &amp; Intel) · Windows (x64 &amp; ARM64) · Linux (x64 &amp; ARM64)
+          </div>
+
+          <div class="hero-frame">
+            <img
+              src="./assets/screenshots/file-graph.png"
+              alt="Code Structure Generator — File Dependency Graph & VS Code-style Explorer"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="container">
+          <div class="section-head">
+            <h2>Why Deterministic Static Analysis?</h2>
+            <p>
+              Stop burning tokens having an LLM grep through hundreds of files. Parse your entire codebase natively
+              in Rust with zero hallucination.
+            </p>
+          </div>
+          <div class="grid-3">
+            <article class="card">
+              <div class="card-icon">⚡</div>
+              <h3>Pure Native Rust Speed</h3>
+              <p>
+                Powered by Oxc for TypeScript/JavaScript, Syn for Rust, Rayon parallel parsing, and Petgraph —
+                no Node.js runtime or AI API key required.
+              </p>
+            </article>
+            <article class="card">
+              <div class="card-icon">🕸️</div>
+              <h3>File &amp; Symbol Reference Graphs</h3>
+              <p>
+                Explore interactive dependency graphs with VS Code-style file tree filtering, visibility toggles,
+                and symbol-level caller/callee tracing.
+              </p>
+            </article>
+            <article class="card">
+              <div class="card-icon">💥</div>
+              <h3>N-Hop Blast-Radius Impact</h3>
+              <p>
+                Inspect upstream and downstream impact before refactoring. Detect circular dependencies via Tarjan
+                SCC and surface high-impact hubs automatically.
+              </p>
+            </article>
+            <article class="card">
+              <div class="card-icon">🤖</div>
+              <h3>AI Agent Knowledge Pack</h3>
+              <p>
+                Export progressive-disclosure docs (<code>INDEX.md</code>, sharded <code>modules/*.md</code>,
+                <code>graph.json</code>) for Claude Code, Cursor, Codex, and Antigravity.
+              </p>
+            </article>
+            <article class="card">
+              <div class="card-icon">📐</div>
+              <h3>Mermaid Architecture Docs</h3>
+              <p>
+                Generate clean, human-readable <code>ARCHITECTURE.md</code> with sanitized Mermaid diagrams,
+                module tables, and cycle warnings.
+              </p>
+            </article>
+            <article class="card">
+              <div class="card-icon">💻</div>
+              <h3>Desktop App + Scriptable CLI</h3>
+              <p>
+                Use the cross-platform Tauri v2 desktop app for visual exploration, or run <code>csg</code> in CI
+                pipelines and coding-agent workflows.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="screenshots" class="section">
+        <div class="container">
+          <div class="section-head">
+            <h2>Explore the Desktop App</h2>
+            <p>Built with Tauri v2, React, and TypeScript — native performance across macOS, Windows, and Linux.</p>
+          </div>
+
+          <div class="gallery-tabs" id="gallery-tabs">
+            <button class="tab-btn active" data-index="0">File Graph</button>
+            <button class="tab-btn" data-index="1">Symbol Graph</button>
+            <button class="tab-btn" data-index="2">File Inspector</button>
+            <button class="tab-btn" data-index="3">Hubs &amp; Dependencies</button>
+            <button class="tab-btn" data-index="4">AI Knowledge Pack</button>
+            <button class="tab-btn" data-index="5">Architecture Docs</button>
+          </div>
+
+          <div class="gallery-stage">
+            <img
+              id="gallery-img"
+              src="./assets/screenshots/file-graph.png"
+              alt="File Dependency Graph with VS Code-style File Tree Explorer"
+            />
+            <div class="gallery-caption">
+              <div>
+                <strong id="gallery-title">File Dependency Graph &amp; Explorer</strong>
+                <span id="gallery-desc"> — Interactive file dependency graph with visibility toggles and VS Code-style tree.</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="benchmarks" class="section">
+        <div class="container">
+          <div class="section-head">
+            <h2>Verified Performance</h2>
+            <p>Measured end-to-end on real-world TypeScript and mixed Rust + TypeScript repositories.</p>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Repository</th>
+                  <th>Languages</th>
+                  <th class="num">Files</th>
+                  <th class="num">Symbols</th>
+                  <th class="num">Edges</th>
+                  <th class="num">Cycles</th>
+                  <th class="num">Scan Time</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>raouf-b-dev/ecommerce-store-api</code></td>
+                  <td>TypeScript / JS</td>
+                  <td class="num">895</td>
+                  <td class="num">4,122</td>
+                  <td class="num">3,529</td>
+                  <td class="num">7</td>
+                  <td class="num highlight-time">114 ms</td>
+                </tr>
+                <tr>
+                  <td><code>nestjs-realworld-example-app</code></td>
+                  <td>TypeScript / JS</td>
+                  <td class="num">36</td>
+                  <td class="num">110</td>
+                  <td class="num">72</td>
+                  <td class="num">1</td>
+                  <td class="num highlight-time">16–21 ms</td>
+                </tr>
+                <tr>
+                  <td><code>code-structure-generator</code> (self-scan)</td>
+                  <td>Rust + TypeScript / TSX</td>
+                  <td class="num">21</td>
+                  <td class="num">181</td>
+                  <td class="num">101</td>
+                  <td class="num">0</td>
+                  <td class="num highlight-time">34 ms</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section id="cli" class="section">
+        <div class="container">
+          <div class="section-head">
+            <h2>Fast Scriptable CLI (<code>csg</code>)</h2>
+            <p>Generate AI knowledge packs, N-hop impact reports, and Mermaid docs straight from your terminal.</p>
+          </div>
+          <pre class="code-box"><span class="c"># Generate an AI Agent Knowledge Pack (INDEX.md + modules/*.md + graph.json)</span>
+<span class="k">csg</span> knowledge /path/to/repo --out .ai-knowledge
+
+<span class="c"># Focused N-hop task context around a specific file or symbol</span>
+<span class="k">csg</span> context /path/to/repo --target src/article/article.controller.ts --hops 2
+
+<span class="c"># Export human-readable Architecture Docs with Mermaid diagrams</span>
+<span class="k">csg</span> docs /path/to/repo --out ARCHITECTURE.md
+
+<span class="c"># Run upstream/downstream blast-radius impact analysis</span>
+<span class="k">csg</span> impact /path/to/repo --target src/user/user.entity.ts --hops 2</pre>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="container">
+          <div class="cta-banner">
+            <h2>Ready to map your codebase?</h2>
+            <p>
+              Download the latest verified CI build for macOS (Apple Silicon &amp; Intel), Windows (x64 &amp; ARM64),
+              or Linux (x64 &amp; ARM64).
+            </p>
+            <a class="btn btn-primary btn-lg" href="./download.html">⬇ Go to Downloads</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="container footer-inner">
+        <span>Code Structure Generator (CSG) — Built with Rust, Oxc, Syn &amp; Tauri v2.</span>
+        <div class="footer-links">
+          <a href="./download.html">Downloads</a>
+          <a href="https://github.com/lamminhthien-org/code-structure-generator" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/lamminhthien-org/code-structure-generator/releases" target="_blank" rel="noopener">Releases</a>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      const slides = [
+        {
+          src: "./assets/screenshots/file-graph.png",
+          title: "File Dependency Graph & Explorer",
+          desc: " — Interactive file dependency graph with visibility toggles and VS Code-style tree.",
+        },
+        {
+          src: "./assets/screenshots/symbol-graph.png",
+          title: "Symbol Reference Graph",
+          desc: " — Trace functions, constants, and variables with Symbols | Files toggle and AI doc pinning.",
+        },
+        {
+          src: "./assets/screenshots/inspector.png",
+          title: "File Inspector & N-Hop Impact",
+          desc: " — Inspect symbols, exports, and upstream/downstream blast radius for any file.",
+        },
+        {
+          src: "./assets/screenshots/dependencies.png",
+          title: "High-Impact Hubs & Entry Points",
+          desc: " — Spot architectural bottlenecks, entry points, and dependency edges at a glance.",
+        },
+        {
+          src: "./assets/screenshots/knowledge-pack.png",
+          title: "AI Agent Knowledge Pack",
+          desc: " — Structured file & symbol hubs with focused context ready for coding agents.",
+        },
+        {
+          src: "./assets/screenshots/architecture.png",
+          title: "Architecture Docs with Mermaid",
+          desc: " — Human-readable architecture documentation with auto-generated Mermaid diagrams.",
+        },
+      ];
+
+      const tabs = document.querySelectorAll("#gallery-tabs .tab-btn");
+      const img = document.getElementById("gallery-img");
+      const title = document.getElementById("gallery-title");
+      const desc = document.getElementById("gallery-desc");
+
+      tabs.forEach((btn) => {
+        btn.addEventListener("click", () => {
+          tabs.forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          const s = slides[Number(btn.dataset.index)];
+          img.src = s.src;
+          img.alt = s.title;
+          title.textContent = s.title;
+          desc.textContent = s.desc;
+        });
+      });
+
+      fetch("./releases.json", { cache: "no-cache" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((m) => {
+          if (m?.latestReleaseTag) {
+            document.getElementById("hero-version").textContent =
+              `Latest Release ${m.latestReleaseTag} · Rust · Oxc · Syn · Tauri v2`;
+          }
+        })
+        .catch(() => {});
+    </script>
+  </body>
+</html>

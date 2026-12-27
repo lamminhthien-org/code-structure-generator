@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Download Code Structure Generator (CSG)</title>
+    <meta
+      name="description"
+      content="Download the latest CI-verified builds of Code Structure Generator (Desktop App & CLI) for macOS, Windows, and Linux across Apple Silicon, Intel, AMD, and ARM64."
+    />
+    <link rel="icon" type="image/png" href="./assets/icon.png" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <header class="nav">
+      <div class="container nav-inner">
+        <a class="brand" href="./index.html">
+          <img src="./assets/icon.png" alt="CSG Logo" />
+          <span>Code Structure Generator</span>
+        </a>
+        <nav class="nav-links">
+          <a href="./index.html">Overview</a>
+          <a href="#desktop">Desktop App</a>
+          <a href="#cli">CLI Binary</a>
+          <a href="#releases">All Releases</a>
+        </nav>
+        <div class="nav-actions">
+          <a
+            class="btn btn-secondary btn-sm"
+            href="https://github.com/lamminhthien-org/code-structure-generator/releases"
+            target="_blank"
+            rel="noopener"
+          >
+            GitHub Releases ↗
+          </a>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <section class="dl-header">
+        <h1>Download Code Structure Generator</h1>
+        <p>
+          Every link below automatically points to the latest successful CI build for each OS and chip architecture.
+        </p>
+        <div class="sync-bar">
+          <span class="pill-dot"></span>
+          <span id="sync-status">Loading latest CI builds…</span>
+        </div>
+      </section>
+
+      <section id="recommended-box" class="recommended-box" style="display: none;"></section>
+
+      <section id="desktop">
+        <div class="section-head" style="text-align: left; margin: 0 0 20px; max-width: none;">
+          <h2>Desktop App (Tauri v2)</h2>
+          <p>Visual dependency graphs, symbol explorer, N-hop impact analysis, and one-click exports.</p>
+        </div>
+        <div id="desktop-grid" class="os-grid"></div>
+      </section>
+
+      <section id="cli" style="margin-top: 24px;">
+        <div class="section-head" style="text-align: left; margin: 0 0 20px; max-width: none;">
+          <h2>CLI Binary (<code>csg</code>)</h2>
+          <p>Standalone native binary for terminal workflows, CI pipelines, and AI coding agents.</p>
+        </div>
+        <div id="cli-grid" class="os-grid"></div>
+      </section>
+
+      <section id="releases" class="section" style="padding-top: 24px;">
+        <div class="section-head" style="text-align: left; margin: 0 0 20px; max-width: none;">
+          <h2>Recent CI Releases</h2>
+          <p>Full release history published by GitHub Actions.</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Version</th>
+                <th>Published</th>
+                <th class="num">Desktop Assets</th>
+                <th class="num">CLI Assets</th>
+                <th class="num">Details</th>
+              </tr>
+            </thead>
+            <tbody id="releases-tbody">
+              <tr>
+                <td colspan="5" style="color: var(--text-dim);">Loading releases…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="container footer-inner">
+        <span>Links auto-update after every successful GitHub Actions Release build.</span>
+        <div class="footer-links">
+          <a href="./index.html">Home</a>
+          <a href="https://github.com/lamminhthien-org/code-structure-generator" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/lamminhthien-org/code-structure-generator/releases" target="_blank" rel="noopener">Releases</a>
+        </div>
+      </div>
+    </footer>
+
+    <script src="./downloads.js"></script>
+  </body>
+</html>
