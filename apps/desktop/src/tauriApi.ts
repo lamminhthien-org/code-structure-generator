@@ -79,7 +79,7 @@ export async function previewKnowledgeIndex(map: ProjectMap): Promise<string> {
 }
 
 export async function previewFocusedContext(
-  map: ProjectMap,
+  _map: ProjectMap,
   target: string,
   maxHops: number
 ): Promise<string> {
@@ -114,7 +114,7 @@ export async function previewBusinessRules(map: ProjectMap): Promise<string> {
 }
 
 export async function exportBusinessRules(
-  map: ProjectMap,
+  _map: ProjectMap,
   outPath: string
 ): Promise<void> {
   if (!isTauriRuntime()) {
@@ -124,7 +124,7 @@ export async function exportBusinessRules(
 }
 
 export async function exportKnowledgePack(
-  map: ProjectMap,
+  _map: ProjectMap,
   outDir: string
 ): Promise<KnowledgePackManifest> {
   if (!isTauriRuntime()) {
@@ -137,7 +137,7 @@ export async function exportKnowledgePack(
 }
 
 export async function exportArchitectureDocs(
-  map: ProjectMap,
+  _map: ProjectMap,
   outPath: string
 ): Promise<void> {
   if (!isTauriRuntime()) {
@@ -200,7 +200,7 @@ export async function generateSymbolAiDoc(
 }
 
 export async function exportSymbolAiDoc(
-  map: ProjectMap,
+  _map: ProjectMap,
   symbolIds: string[],
   outPath: string,
   options?: SymbolAiDocOptions
