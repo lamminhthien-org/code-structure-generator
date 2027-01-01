@@ -1,26 +1,24 @@
 mod render;
+mod resolve;
+mod sections;
 mod signature;
 mod source;
 mod types;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
-use std::fmt::Write as _;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 
 use csg_core::{BusinessRule, FileNode, ProjectMap, ReferenceEdge, SymbolNode};
 use serde::{Deserialize, Serialize};
 
-use crate::util::format_symbol_kind;
-
-use self::render::{
-    build_function_details, code_fence_lang, collect_languages, render_function_detail,
-    render_mermaid_flow,
+use self::render::build_function_details;
+use self::resolve::{
+    build_file_roles, expand_related_symbols, resolve_data_structures, resolve_primary_targets,
 };
-use self::source::{extract_span_snippet, full_path_for, SourceCache};
-use self::types::{
-    collect_type_identifiers, detect_config_constants, detect_env_vars, is_data_structure_kind,
-};
+use self::sections::render_document;
+use self::source::SourceCache;
+use self::types::{detect_config_constants, detect_env_vars, is_data_structure_kind};
 
 const MAX_RELATED_SYMBOLS: usize = 15;
 const MAX_DATA_STRUCTURES: usize = 25;
@@ -81,22 +79,6 @@ pub(super) struct EnvVarHit {
     pub(super) source_scope: &'static str,
 }
 
-struct HashSetOrdered<'a> {
-    seen: BTreeSet<&'a str>,
-}
-
-impl<'a> HashSetOrdered<'a> {
-    fn new() -> Self {
-        Self {
-            seen: BTreeSet::new(),
-        }
-    }
-
-    fn insert(&mut self, value: &'a str) -> bool {
-        self.seen.insert(value)
-    }
-}
-
 /// Render a rich, AI-ready Markdown context document for one or more selected symbols.
 pub fn render_symbol_ai_doc(
     map: &ProjectMap,
@@ -131,84 +113,17 @@ pub fn render_symbol_ai_doc(
         }
     }
 
-    // Resolve primary targets preserving order and deduplicating
-    let mut primary_targets: Vec<SymbolRefEntry<'_>> = Vec::new();
-    let mut primary_id_set: HashSetOrdered = HashSetOrdered::new();
+    let primary_targets = resolve_primary_targets(symbol_ids, &by_id, &by_name)?;
 
-    for raw in symbol_ids {
-        let trimmed = raw.trim();
-        if trimmed.is_empty() {
-            continue;
-        }
-        let found = by_id
-            .get(trimmed)
-            .copied()
-            .or_else(|| by_name.get(trimmed).and_then(|v| v.first().copied()));
-        if let Some(entry) = found {
-            if primary_id_set.insert(entry.symbol.id.as_str()) {
-                primary_targets.push(entry);
-            }
-        }
-    }
-
-    if primary_targets.is_empty() {
-        return Err(format!(
-            "None of the requested symbols were found in project map: {}",
-            symbol_ids.join(", ")
-        ));
-    }
-
-    // Optionally expand connected symbols via map.symbol_edges
-    let mut related_targets: Vec<SymbolRefEntry<'_>> = Vec::new();
-    let mut related_id_set: BTreeSet<&str> = BTreeSet::new();
-
-    if opts.include_related_symbols {
-        let mut adj: HashMap<&str, Vec<&str>> = HashMap::new();
-        for edge in &map.symbol_edges {
-            if by_id.contains_key(edge.from_symbol_id.as_str())
-                && by_id.contains_key(edge.to_symbol_id.as_str())
-            {
-                adj.entry(edge.from_symbol_id.as_str())
-                    .or_default()
-                    .push(edge.to_symbol_id.as_str());
-                adj.entry(edge.to_symbol_id.as_str())
-                    .or_default()
-                    .push(edge.from_symbol_id.as_str());
-            }
-        }
-
-        let mut visited: BTreeSet<&str> = BTreeSet::new();
-        let mut queue: VecDeque<(&str, usize)> = VecDeque::new();
-        for t in &primary_targets {
-            visited.insert(t.symbol.id.as_str());
-            queue.push_back((t.symbol.id.as_str(), 0));
-        }
-
-        'bfs: while let Some((curr_id, depth)) = queue.pop_front() {
-            if depth >= max_hops {
-                continue;
-            }
-            if let Some(neighbors) = adj.get(curr_id) {
-                for &next_id in neighbors {
-                    if !visited.insert(next_id) {
-                        continue;
-                    }
-                    if let Some(&entry) = by_id.get(next_id) {
-                        related_targets.push(entry);
-                        related_id_set.insert(next_id);
-                        if related_targets.len() >= MAX_RELATED_SYMBOLS {
-                            break 'bfs;
-                        }
-                        queue.push_back((next_id, depth + 1));
-                    }
-                }
-            }
-        }
-    }
+    let (related_targets, related_id_set): (Vec<SymbolRefEntry<'_>>, BTreeSet<&str>) =
+        if opts.include_related_symbols {
+            expand_related_symbols(map, &primary_targets, &by_id, max_hops)
+        } else {
+            (Vec::new(), BTreeSet::new())
+        };
 
     let mut cache = SourceCache::new(&map.root_path);
 
-    // Build function details for primary and related targets
     let primary_details: Vec<FunctionDetails<'_>> = primary_targets
         .iter()
         .map(|&entry| build_function_details(map, entry, &mut cache))
@@ -219,255 +134,40 @@ pub fn render_symbol_ai_doc(
         .map(|&entry| build_function_details(map, entry, &mut cache))
         .collect();
 
-    // Collect custom type identifiers from documented functions
-    let mut type_candidates: BTreeSet<String> = BTreeSet::new();
-    for detail in primary_details.iter().chain(related_details.iter()) {
-        for p in &detail.params {
-            collect_type_identifiers(&p.param_type, &mut type_candidates);
-        }
-        if let Some(ret) = &detail.return_type {
-            collect_type_identifiers(ret, &mut type_candidates);
-        }
-    }
+    let data_structures = resolve_data_structures(
+        &primary_details,
+        &related_details,
+        &type_symbols_by_name,
+        &mut cache,
+    );
 
-    // Match project types + 1 level of nested resolution
-    let mut data_structures: Vec<SymbolRefEntry<'_>> = Vec::new();
-    let mut seen_type_ids: BTreeSet<&str> = BTreeSet::new();
-
-    for name in &type_candidates {
-        if let Some(entries) = type_symbols_by_name.get(name.as_str()) {
-            for &entry in entries {
-                if data_structures.len() >= MAX_DATA_STRUCTURES {
-                    break;
-                }
-                if seen_type_ids.insert(entry.symbol.id.as_str()) {
-                    data_structures.push(entry);
-                }
-            }
-        }
-    }
-
-    // 1 level nested type resolution
-    let initial_len = data_structures.len();
-    let mut nested_candidates: BTreeSet<String> = BTreeSet::new();
-    for entry in &data_structures[..initial_len] {
-        let snippet = extract_span_snippet(
-            entry.file,
-            entry.symbol.span.start_line,
-            entry.symbol.span.end_line,
-            MAX_TYPE_SNIPPET_LINES,
-            &mut cache,
-        )
-        .unwrap_or_else(|| entry.symbol.signature.clone());
-        collect_type_identifiers(&snippet, &mut nested_candidates);
-    }
-
-    for name in &nested_candidates {
-        if data_structures.len() >= MAX_DATA_STRUCTURES {
-            break;
-        }
-        if let Some(entries) = type_symbols_by_name.get(name.as_str()) {
-            for &entry in entries {
-                if data_structures.len() >= MAX_DATA_STRUCTURES {
-                    break;
-                }
-                if seen_type_ids.insert(entry.symbol.id.as_str()) {
-                    data_structures.push(entry);
-                }
-            }
-        }
-    }
-
-    // Collect environment variables & config/constant symbols
     let env_vars = detect_env_vars(&primary_targets, &mut cache);
     let config_consts = detect_config_constants(map, &primary_targets, &by_id, &files_by_id);
 
-    // Build Relevant File Paths map (preserving roles per file)
-    let mut file_roles: BTreeMap<&str, (&FileNode, BTreeSet<&'static str>)> = BTreeMap::new();
-    fn add_role<'a>(
-        roles_map: &mut BTreeMap<&'a str, (&'a FileNode, BTreeSet<&'static str>)>,
-        file: &'a FileNode,
-        role: &'static str,
-    ) {
-        roles_map
-            .entry(file.id.as_str())
-            .or_insert_with(|| (file, BTreeSet::new()))
-            .1
-            .insert(role);
-    }
-
-    for t in &primary_targets {
-        add_role(&mut file_roles, t.file, "Target Function");
-    }
-    for t in &related_targets {
-        add_role(&mut file_roles, t.file, "Related Symbol");
-    }
-    for d in &primary_details {
-        for c in &d.callers {
-            if let Some(&f) = files_by_id.get(c.from_file_id.as_str()) {
-                add_role(&mut file_roles, f, "Caller / Callee");
-            }
-        }
-        for c in &d.callees {
-            if let Some(&f) = files_by_id.get(c.to_file_id.as_str()) {
-                add_role(&mut file_roles, f, "Caller / Callee");
-            }
-        }
-    }
-    for ds in &data_structures {
-        add_role(&mut file_roles, ds.file, "Data Structure");
-    }
-    for cc in &config_consts {
-        add_role(&mut file_roles, cc.file, "Config / Constant");
-    }
-
-    // --- Render Markdown ---
-    let mut out = String::new();
-
-    if primary_targets.len() == 1 {
-        let _ = writeln!(
-            out,
-            "# AI Function Context Document: `{}`\n",
-            primary_targets[0].symbol.name
-        );
-    } else {
-        let _ = writeln!(out, "# AI Function Context Document\n");
-    }
-
-    let languages = collect_languages(&primary_targets, &related_targets);
-    let _ = writeln!(out, "- **Root:** `{}`", map.root_path);
-    let _ = writeln!(
-        out,
-        "- **Targets:** {} primary{}{}",
-        primary_targets.len(),
-        if !related_targets.is_empty() {
-            format!(", {} related (max {} hops)", related_targets.len(), max_hops)
-        } else {
-            String::new()
-        },
-        if !languages.is_empty() {
-            format!(" | **Languages:** {}", languages.join(", "))
-        } else {
-            String::new()
-        }
+    let file_roles = build_file_roles(
+        &primary_targets,
+        &related_targets,
+        &primary_details,
+        &data_structures,
+        &config_consts,
+        &files_by_id,
     );
-    let _ = writeln!(out);
 
-    // Section 1: Relevant File Paths
-    let _ = writeln!(out, "## 1. Relevant File Paths\n");
-    let _ = writeln!(out, "| Role | Relative Path | Full Path | Lines |");
-    let _ = writeln!(out, "| --- | --- | --- | ---: |");
-    for (file, roles) in file_roles.values() {
-        let role_str = roles.iter().copied().collect::<Vec<_>>().join(", ");
-        let full = full_path_for(file, &map.root_path);
-        let _ = writeln!(
-            out,
-            "| {} | `{}` | `{}` | {} |",
-            role_str, file.rel_path, full, file.line_count
-        );
-    }
-    let _ = writeln!(out);
-
-    // Section 2: Call & Reference Flow (Mermaid)
-    let _ = writeln!(out, "## 2. Call & Reference Flow\n");
-    render_mermaid_flow(&mut out, map, &primary_targets, &related_id_set, &by_id);
-
-    // Section 3: Function Specifications
-    let _ = writeln!(out, "## 3. Function Specifications (Input / Output & Behavior)\n");
-    if primary_details.len() > 1 || !related_details.is_empty() {
-        let _ = writeln!(out, "### Primary Target Functions\n");
-    }
-    for detail in &primary_details {
-        render_function_detail(&mut out, detail, false);
-    }
-
-    if !related_details.is_empty() {
-        let _ = writeln!(out, "### Related Connected Symbols\n");
-        for detail in &related_details {
-            render_function_detail(&mut out, detail, true);
-        }
-    }
-
-    // Section 4: Input & Output Data Structures
-    let _ = writeln!(out, "## 4. Input & Output Data Structures\n");
-    if data_structures.is_empty() {
-        let _ = writeln!(
-            out,
-            "_No project-defined custom data structures matched the documented signatures._\n"
-        );
-    } else {
-        for entry in &data_structures {
-            let lang_tag = code_fence_lang(entry.file.language);
-            let _ = writeln!(
-                out,
-                "### `{}` (`{}` in `{}:L{}-L{}`)\n",
-                entry.symbol.name,
-                format_symbol_kind(entry.symbol.kind),
-                entry.file.rel_path,
-                entry.symbol.span.start_line,
-                entry.symbol.span.end_line
-            );
-            let snippet = extract_span_snippet(
-                entry.file,
-                entry.symbol.span.start_line,
-                entry.symbol.span.end_line,
-                MAX_TYPE_SNIPPET_LINES,
-                &mut cache,
-            )
-            .unwrap_or_else(|| entry.symbol.signature.clone());
-            let _ = writeln!(out, "```{lang_tag}\n{snippet}\n```\n");
-        }
-    }
-
-    // Section 5: Related Configurations & Constants
-    let _ = writeln!(out, "## 5. Related Configurations & Constants\n");
-    if env_vars.is_empty() && config_consts.is_empty() {
-        let _ = writeln!(
-            out,
-            "_No explicit environment variables or config constants detected._\n"
-        );
-    } else {
-        if !env_vars.is_empty() {
-            let _ = writeln!(out, "### Environment Variables\n");
-            let _ = writeln!(out, "| Variable | Location | Scope |");
-            let _ = writeln!(out, "| --- | --- | --- |");
-            for ev in &env_vars {
-                let _ = writeln!(
-                    out,
-                    "| `{}` | `{}:L{}` | {} |",
-                    ev.key, ev.file_rel_path, ev.line, ev.source_scope
-                );
-            }
-            let _ = writeln!(out);
-        }
-
-        if !config_consts.is_empty() {
-            let _ = writeln!(out, "### Config & Constant Symbols\n");
-            for entry in &config_consts {
-                let lang_tag = code_fence_lang(entry.file.language);
-                let _ = writeln!(
-                    out,
-                    "#### `{}` (`{}` in `{}:L{}-L{}`)\n",
-                    entry.symbol.name,
-                    format_symbol_kind(entry.symbol.kind),
-                    entry.file.rel_path,
-                    entry.symbol.span.start_line,
-                    entry.symbol.span.end_line
-                );
-                let snippet = extract_span_snippet(
-                    entry.file,
-                    entry.symbol.span.start_line,
-                    entry.symbol.span.end_line,
-                    MAX_CONST_SNIPPET_LINES,
-                    &mut cache,
-                )
-                .unwrap_or_else(|| entry.symbol.signature.clone());
-                let _ = writeln!(out, "```{lang_tag}\n{snippet}\n```\n");
-            }
-        }
-    }
-
-    Ok(out)
+    Ok(render_document(
+        map,
+        max_hops,
+        &primary_targets,
+        &related_targets,
+        &related_id_set,
+        &primary_details,
+        &related_details,
+        &data_structures,
+        &env_vars,
+        &config_consts,
+        &file_roles,
+        &by_id,
+        &mut cache,
+    ))
 }
 
 /// Export the rendered AI Function Context Document to `out_path`.
